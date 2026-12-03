@@ -1,0 +1,10 @@
+[server]
+maxUploadSize = 2048
+fileWatcherType = "none"
+
+[theme]
+base = "light"
+primaryColor = "#14b8a6"
+
+[browser]
+gatherUsageStats = false
