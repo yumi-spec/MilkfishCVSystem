@@ -19,7 +19,9 @@ folder named  .streamlit  so the 2 GB upload limit takes effect.
 LOGO: put logo.png / logo.jpg next to this file, or paste your old
 LOGO_B64 string back into the LOGO_B64 line below.
 
-FIX: every YOLO detection is now drawn and counted. Detections that DeepSORT
+FIX 2: a fish that is lost and comes back within 10 s keeps its old ID
+(reuse_lost_id); tracker defaults tuned to reduce ID changes.
+FIX 1: every YOLO detection is now drawn and counted. Detections that DeepSORT
 has not confirmed yet are drawn as grey "?" boxes and counted as "awaiting ID".
 """
 from __future__ import annotations
@@ -161,6 +163,7 @@ TR = {
     # dashboard cards
     "k_fish_detected": ("Fish detected", "Isda nga nakita"),
     "k_pending": ("awaiting ID", "ginahulat ang ID"),
+    "k_est_fish": ("Estimated fish in tank", "Estimado nga ihap sang isda sa tangke"),
     "k_unique_ids": ("Unique IDs", "Lain-lain nga mga ID"),
     "k_avg_speed": ("Avg swimming speed", "Average nga kadasig sang paglangoy"),
     "k_dominant": ("Dominant behavior", "Pinakamadamo nga batasan"),
@@ -551,7 +554,7 @@ DEFAULTS = {
     "sound": True,
     # model / detection
     "model_path": "best.pt",
-    "conf": 0.35,
+    "conf": 0.45,
     "iou": 0.50,
     "imgsz": 640,
     # preprocessing / speed
@@ -560,11 +563,11 @@ DEFAULTS = {
     "clahe_tile": 8,
     "stride": 3,
     "max_width": 800,
-    "fast_track": True,
+    "fast_track": False,
     # DeepSORT
-    "ds_max_age": 30,
-    "ds_n_init": 2,          # 2 = fish get an ID sooner, fewer grey "?" boxes
-    "ds_max_cos": 0.30,
+    "ds_max_age": 90,
+    "ds_n_init": 3,
+    "ds_max_cos": 0.40,
     # behavior thresholds (BL = body lengths)
     "min_move": 0.30,
     "unusual_speed": 6.0,
@@ -619,6 +622,28 @@ def iou_ltrb(a, b) -> float:
     inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
     ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return inter / ua if ua > 0 else 0.0
+
+
+def reuse_lost_id(A, ltrb, t_sec, seen, max_gap=10.0, max_dist_bl=4.0):
+    """Find a recently lost track near this new track, so the fish keeps its ID."""
+    cx, cy = (ltrb[0] + ltrb[2]) / 2.0, (ltrb[1] + ltrb[3]) / 2.0
+    best, bd = None, 1e9
+    for old in A.tracks.values():
+        gap = t_sec - old.last_t
+        if old.id in seen or gap <= 0 or gap > max_gap or not old.pts:
+            continue
+        px, py = old.pts[-1]
+        d = math.hypot(cx - px, cy - py) / max(old.bl or 1.0, 1.0)
+        if d < max_dist_bl and d < bd:
+            best, bd = old, d
+    if best is not None:
+        # clear stale motion history so the gap does not look like a fast jump
+        best.pts.clear()
+        best.turns.clear()
+        best.heading = None
+        best.still_since = None
+        best.inactive_alerted = False
+    return best
 
 
 class TrackStat:
@@ -725,6 +750,7 @@ class Analysis:
         self.peak = 0
         self.work_size = (0, 0)
         self.bg = None
+        self.alias = {}               # new DeepSORT id -> reused old fish id
 
 
 if "A" not in st.session_state:
@@ -983,14 +1009,25 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     else:
         tracks = A.tracker.update_tracks(dets, frame=proc)
     act: list[TrackStat] = []
+    seen = set()
     for tr in tracks:
         if not tr.is_confirmed() or tr.time_since_update > 0:
             continue
-        tid = to_int_id(tr.track_id)
+        raw = to_int_id(tr.track_id)
+        tid = A.alias.get(raw, raw)
+        ltrb = tr.to_ltrb()
+        if tid not in A.tracks:
+            # brand-new id: maybe it is a fish that was lost a moment ago
+            old = reuse_lost_id(A, ltrb, t_sec, seen)
+            if old is not None:
+                A.alias[raw] = tid = old.id
+        if tid in seen:
+            continue
+        seen.add(tid)
         ts = A.tracks.get(tid)
         if ts is None:
             ts = A.tracks[tid] = TrackStat(tid, t_sec)
-        ts.update(tr.to_ltrb(), t_sec, dt, cfg)
+        ts.update(ltrb, t_sec, dt, cfg)
         act.append(ts)
 
     # ---- every YOLO detection must be shown: match confirmed tracks 1-to-1
@@ -1914,7 +1951,7 @@ def page_analytics(cfg):
         + card(T("frames_analysed"), A.n_proc)
         + card(T("avg_fish_frame"), f'{df["fish_count"].mean():.1f}')
         + card(T("peak_count"), A.peak)
-        + card(T("unique_tracks"), len(A.tracks))
+        + card(T("k_est_fish"), int(df["fish_count"].median()))
         + card(T("k_dominant"), dom, True) + "</div>", unsafe_allow_html=True)
 
     c1, c2 = st.columns([1, 2])
