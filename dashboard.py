@@ -185,6 +185,10 @@ TR = {
     "at_inactive": ("Inactive fish", "Wala nagakilos nga isda"),
     "at_disturbance": ("Environmental disturbance", "Kagamo sa palibot"),
     "sum_title": ("Overall observation result", "Kabilugan nga resulta sang obserbasyon"),
+    "sum_partial": ("partial: analysis stopped before the end of the video",
+                    "bahin lang: nahunong ang analisis antes matapos ang video"),
+    "sum_est_fish": ("Estimated fish in tank", "Estimado nga ihap sang isda sa tangke"),
+    "sum_events": ("Unusual events", "Indi kinaandan nga hitabo"),
     "sum_v_ok": ("Normal: no significant abnormal behavior was observed.",
                  "Normal: wala sing mabug-at nga indi kinaandan nga batasan nga natalupangdan."),
     "sum_v_watch": ("Minor irregularities were observed. Review the alert log.",
@@ -254,6 +258,11 @@ TR = {
     "k_fish": ("Fish (ID)", "Isda (ID)"),
     "k_unusual": ("Unusual movement", "Indi kinaandan nga pagkilos"),
     "no_unusual": ("None observed", "Wala natalupangdan"),
+    "k_unusual_log": ("Unusual movement log", "Talaan sang indi kinaandan nga pagkilos"),
+    "ev_events": ("events", "ka hitabo"),
+    "ev_ongoing": ("ongoing", "nagapadayon"),
+    "ev_ended": ("ended", "natapos"),
+    "ev_status": ("Status", "Kahimtangan"),
     "r_irregular": ("irregular movement", "indi regular nga pagkilos"),
     "dir_e": ("\u2192 Right", "\u2192 Pakadto sa kanan"),
     "dir_se": ("\u2198 Down-right", "\u2198 Idalom-kanan"),
@@ -673,6 +682,7 @@ class TrackStat:
         self.turn_n = 0
         self.counts = Counter()
         self.reason_counts = Counter()
+        self.dir_counts = Counter()   # how often the fish swam in each direction
         # inactivity
         self.still_since = None
         self.inactive_alerted = False
@@ -751,6 +761,7 @@ class Analysis:
         self.work_size = (0, 0)
         self.bg = None
         self.alias = {}               # new DeepSORT id -> reused old fish id
+        self.events = []              # persistent unusual-movement log
 
 
 if "A" not in st.session_state:
@@ -1191,6 +1202,8 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         else:
             t.label = Counter(rl).most_common(1)[0][0]
         t.counts[t.label] += 1
+        t.dir_counts[DIR_KEYS[compass_idx(t.heading)] if t.heading is not None
+                     else "dir_still"] += 1
         if t.label == UNUSUAL:
             t.reason_counts[t.reason or "irregular movement"] += 1
         A.behavior_counts[t.label] += 1
@@ -1260,6 +1273,20 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                normal=counts[NORMAL], schooling=counts[SCHOOL],
                feeding=counts[FEED], unusual=n_unusual, dominant=dominant)
     A.timeline.append(row)
+
+    # ---- persistent unusual-movement log (events stay on screen, never removed)
+    for reason, ids in ugroups.items():
+        ids_i = {int(i) for i in ids}
+        ev = None
+        for e in reversed(A.events[-20:]):
+            if e["reason"] == reason and t_sec - e["t1"] <= 3.0:
+                ev = e
+                break
+        if ev is None:
+            A.events.append({"reason": reason, "ids": set(ids_i), "t0": t_sec, "t1": t_sec})
+        else:
+            ev["ids"] |= ids_i
+            ev["t1"] = t_sec
 
     # ---- alerts
     new_alerts = []
@@ -1693,6 +1720,33 @@ def unusual_card_html(r) -> str:
             f'{fmt_t(r["time_s"])}</div>' + "".join(lines) + "</div>")
 
 
+def unusual_log_html(A: Analysis) -> str:
+    """Organised, cumulative list of every unusual movement found so far."""
+    n = len(A.events)
+    head = f'{T("k_unusual_log")} &middot; {n} {T("ev_events")}'
+    if not n:
+        return (f'<div class="card"><div class="k">{head}</div>'
+                f'<div class="v sm ok">{T("no_unusual")}</div></div>')
+    t_now = A.timeline[-1]["time_s"] if A.timeline else 0.0
+    rows = []
+    for e in reversed(A.events):                      # newest first
+        live = t_now - e["t1"] <= 3.0
+        status = (f'<span class="dot" style="background:#ef4444"></span>{T("ev_ongoing")}'
+                  if live else
+                  f'<span class="dot" style="background:#9aa7b0"></span>{T("ev_ended")}')
+        span = fmt_t(e["t0"]) if int(e["t0"]) == int(e["t1"]) else f'{fmt_t(e["t0"])} - {fmt_t(e["t1"])}'
+        name = T(REASON_KEYS[e["reason"]]) if e["reason"] in REASON_KEYS else e["reason"]
+        ids = sorted(e["ids"])
+        id_txt = ", ".join(f"#{i}" for i in ids[:10]) + (" ..." if len(ids) > 10 else "")
+        rec = T(REC_KEYS[e["reason"]]) if e["reason"] in REC_KEYS else ""
+        rows.append([span, status, f'<span class="wrap" style="min-width:150px">{name}</span>',
+                     id_txt, f'<span class="wrap">{rec}</span>'])
+    table = ('<div class="tblwrap" style="max-height:340px">' + mini_table(
+        [T("ac_video_time"), T("ev_status"), T("col_reason"), T("col_ids"), T("rec_label")],
+        rows) + "</div>")
+    return f'<div class="card alert"><div class="k">{head}</div>{table}</div>'
+
+
 def live_cards_html(A: Analysis) -> str:
     last = A.timeline[-1] if A.timeline else None
     cur = last["fish_count"] if last else "-"
@@ -1709,8 +1763,7 @@ def live_cards_html(A: Analysis) -> str:
             + '</div><div class="grid3">'
             + card(T("k_unique_ids"), len(A.tracks)) + card(T("k_avg_speed"), spd)
             + card(T("k_dominant"), b, True)
-            + '</div><div class="grid2">'
-            + pattern_card_html(A, last) + unusual_card_html(unusual_now(A))
+            + '</div><div class="grid1">' + unusual_log_html(A)
             + "</div>")
 
 
@@ -1738,7 +1791,56 @@ def show_frame(ui_video, rgb):
     ui_video.image(rgb, channels="RGB", output_format="JPEG", **WIDE)
 
 
-def render_summary(A: Analysis):
+def summary_pattern_card_html(A: Analysis) -> str:
+    """Swimming pattern + direction of the whole video, and one row per fish."""
+    dirs = Counter(r["direction"] for r in A.timeline
+                   if r.get("direction") not in (None, "-"))
+    dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
+    ptxt = pat(dom_p) if dom_p != "-" else "-"
+    dtxt = T(dirs.most_common(1)[0][0]) if dirs else "-"
+    rows = []
+    for t in sorted(A.tracks.values(), key=lambda x: x.id):
+        if not t.n:
+            continue
+        dk = t.dir_counts.most_common(1)[0][0] if t.dir_counts else "dir_still"
+        dl = t.counts.most_common(1)[0][0] if t.counts else NORMAL
+        rows.append([f"#{t.id}", T(dk), f"{t.sum_speed / max(t.n, 1):.1f}", beh_dot(dl)])
+    table = ('<div class="tblwrap">' + mini_table(
+        [T("col_id"), T("k_direction"), T("col_speed"), T("col_behavior")], rows)
+        + "</div>") if rows else ""
+    return (f'<div class="card"><div class="k">{T("k_pattern")}</div>'
+            f'<div class="v sm">{ptxt}</div>'
+            f'<div class="d"><b>{T("k_direction")}:</b> {dtxt}</div>{table}</div>')
+
+
+def summary_unusual_card_html(A: Analysis) -> str:
+    """Every unusual movement seen in the video: reason, fish IDs, time span, action."""
+    agg = {}
+    for r in A.timeline:
+        if not r.get("unusual_detail"):
+            continue
+        for part in r["unusual_detail"].split(";"):
+            reason, ids = part.split("|")
+            e = agg.setdefault(reason, {"ids": set(), "t0": r["time_s"], "t1": r["time_s"]})
+            e["ids"].update(int(i) for i in ids.split(",") if i)
+            e["t1"] = r["time_s"]
+    if not agg:
+        return (f'<div class="card"><div class="k">{T("k_unusual")}</div>'
+                f'<div class="v sm ok">{T("no_unusual")}</div></div>')
+    lines = []
+    for reason, e in sorted(agg.items(), key=lambda kv: -len(kv[1]["ids"])):
+        name = T(REASON_KEYS[reason]) if reason in REASON_KEYS else reason
+        ids = sorted(e["ids"])
+        id_txt = ", ".join(f"#{i}" for i in ids[:15]) + (" ..." if len(ids) > 15 else "")
+        lines.append(f'<div class="d"><b>{name}:</b> {id_txt} '
+                     f'({fmt_t(e["t0"])} - {fmt_t(e["t1"])})</div>')
+        if reason in REC_KEYS:
+            lines.append(f'<div class="rec"><b>{T("rec_label")}:</b> {T(REC_KEYS[reason])}</div>')
+    return (f'<div class="card alert"><div class="k">{T("k_unusual")}</div>'
+            + "".join(lines) + "</div>")
+
+
+def render_summary(A: Analysis, partial: bool = False):
     """Overall result of the observation, shown after the video has finished."""
     df = pd.DataFrame(A.timeline)
     tot = sum(A.behavior_counts.values()) or 1
@@ -1793,19 +1895,19 @@ def render_summary(A: Analysis):
         return (f'<div class="card"><div class="k">{title}</div>'
                 f'<div class="tblwrap">{table}</div></div>')
 
-    st.subheader(T("sum_title"))
+    st.subheader(T("sum_title") + (f" ({T('sum_partial')})" if partial else ""))
     st.markdown(
         f'<div class="verdict {cls}"><b>{T(vk)}</b><div class="d">{text}</div></div>'
         '<div class="grid4">'
         + card(T("sum_duration"), dur)
-        + card(T("avg_fish_frame"), f'{df["fish_count"].mean():.1f}')
+        + card(T("sum_est_fish"), int(df["fish_count"].median()))
+        + card(T("peak_count"), A.peak)
         + card(T("k_avg_speed"), f'{df["mean_speed_bls"].mean():.2f} BL/s')
-        + card(T("k_cohesion"), f'{df["cohesion"].mean():.0f}%')
         + '</div><div class="grid4">'
-        + card(T("unique_tracks"), len(A.tracks))
+        + card(T("k_cohesion"), f'{df["cohesion"].mean():.0f}%')
         + card(T("sum_active_pct"), f"{active_pct:.0f}%")
         + card(T("al_total"), f"{len(A.alerts)} ({n_c} / {n_w})")
-        + card(T("k_pattern"), pat(dom_p), True)
+        + card(T("sum_events"), len(A.events))
         + '</div><div class="grid2">'
         + box(T("sub_beh_dist"), mini_table([T("col_behavior"), T("share_pct")], brows))
         + box(T("sub_pattern"), mini_table([T("col_pattern"), T("share_pct")], prows))
@@ -1815,6 +1917,8 @@ def render_summary(A: Analysis):
             [T("col_reason"), T("col_fish_n"), T("col_ids"), T("rec_label")],
             rrows or none_row))
         + "</div>", unsafe_allow_html=True)
+    st.markdown('<div class="grid1">' + summary_pattern_card_html(A) + "</div>",
+                unsafe_allow_html=True)
     st.caption(T("sum_rec_note"))
 
 
@@ -1829,6 +1933,7 @@ def page_dashboard(cfg):
     ui_prog = st.empty()
     st.markdown(legend_html(), unsafe_allow_html=True)
     st.markdown(info_chips_html(info), unsafe_allow_html=True)
+    ui_sum = st.empty()          # overall result appears here, above the live cards
     ui_cards = st.empty()
     ui_fx = st.empty()
 
@@ -1851,8 +1956,9 @@ def page_dashboard(cfg):
 
     if ss.running:
         run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx)
-    elif A.finished and A.timeline:
-        render_summary(A)
+    elif A.timeline:
+        with ui_sum.container():
+            render_summary(A, partial=not A.finished)
 
 
 def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
