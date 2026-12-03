@@ -18,6 +18,9 @@ folder named  .streamlit  so the 2 GB upload limit takes effect.
 
 LOGO: put logo.png / logo.jpg next to this file, or paste your old
 LOGO_B64 string back into the LOGO_B64 line below.
+
+FIX: every YOLO detection is now drawn and counted. Detections that DeepSORT
+has not confirmed yet are drawn as grey "?" boxes and counted as "awaiting ID".
 """
 from __future__ import annotations
 
@@ -157,6 +160,7 @@ TR = {
     "pat_mixed": ("Mixed", "Halo-halo"),
     # dashboard cards
     "k_fish_detected": ("Fish detected", "Isda nga nakita"),
+    "k_pending": ("awaiting ID", "ginahulat ang ID"),
     "k_unique_ids": ("Unique IDs", "Lain-lain nga mga ID"),
     "k_avg_speed": ("Avg swimming speed", "Average nga kadasig sang paglangoy"),
     "k_dominant": ("Dominant behavior", "Pinakamadamo nga batasan"),
@@ -559,7 +563,7 @@ DEFAULTS = {
     "fast_track": True,
     # DeepSORT
     "ds_max_age": 30,
-    "ds_n_init": 3,
+    "ds_n_init": 2,          # 2 = fish get an ID sooner, fewer grey "?" boxes
     "ds_max_cos": 0.30,
     # behavior thresholds (BL = body lengths)
     "min_move": 0.30,
@@ -606,6 +610,15 @@ st.session_state.setdefault("last_frame", None)
 # ----------------------------------------------------------------------------
 def angdiff(a: float, b: float) -> float:
     return abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def iou_ltrb(a, b) -> float:
+    """Intersection-over-union of two (left, top, right, bottom) boxes."""
+    x1, y1 = max(a[0], b[0]), max(a[1], b[1])
+    x2, y2 = min(a[2], b[2]), min(a[3], b[3])
+    inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
+    ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / ua if ua > 0 else 0.0
 
 
 class TrackStat:
@@ -980,6 +993,23 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         ts.update(tr.to_ltrb(), t_sec, dt, cfg)
         act.append(ts)
 
+    # ---- every YOLO detection must be shown: match confirmed tracks 1-to-1
+    #      to detections; the leftover detections are "pending" (no ID yet)
+    det_ltrb = [(d[0][0], d[0][1], d[0][0] + d[0][2], d[0][1] + d[0][3]) for d in dets]
+    used = set()
+    for t in act:
+        best, bi = 0.0, -1
+        for j, db in enumerate(det_ltrb):
+            if j in used:
+                continue
+            v = iou_ltrb(db, t.box)
+            if v > best:
+                best, bi = v, j
+        if bi >= 0 and best >= 0.2:
+            used.add(bi)
+    pending = [db for j, db in enumerate(det_ltrb) if j not in used]
+    n_det = len(det_ltrb)
+
     # ---- group metrics (vectorised)
     n = len(act)
     pol = nn_bl = cohesion = circ = radius = circ_signed = 0.0
@@ -1131,7 +1161,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
 
     n_unusual = counts[UNUSUAL]
     dominant = counts.most_common(1)[0][0] if counts else "-"
-    A.peak = max(A.peak, n)
+    A.peak = max(A.peak, n_det)
     A.n_proc += 1
 
     # ---- swimming pattern of the whole group (smoothed over 5 frames)
@@ -1182,7 +1212,9 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             ugroups.setdefault(t.reason or "irregular movement", []).append(str(t.id))
     udetail = ";".join(f"{r}|{','.join(ids)}" for r, ids in ugroups.items())
 
-    row = dict(time_s=round(t_sec, 2), frame=idx, fish_count=n,
+    # fish_count = every YOLO detection; tracked = confirmed IDs; pending = no ID yet
+    row = dict(time_s=round(t_sec, 2), frame=idx, fish_count=n_det,
+               tracked=n, pending=len(pending),
                active=n_active, inactive=n_inactive,
                mean_speed_bls=round(mean_spd, 3), alignment=round(pol, 3),
                cohesion=round(cohesion * 100, 1), nn_dist_bl=round(nn_bl, 3),
@@ -1248,7 +1280,15 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         cv2.rectangle(out, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), col, -1)
         cv2.putText(out, txt, (x1 + 3, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX,
                     0.5 * scale, (255, 255, 255), 1, cv2.LINE_AA)
-    hud = f"Fish: {n}   t={fmt_t(t_sec)}"
+
+    # detections that have no confirmed ID yet: grey box with "?"
+    for (px1, py1, px2, py2) in pending:
+        px1, py1, px2, py2 = int(px1), int(py1), int(px2), int(py2)
+        cv2.rectangle(out, (px1, py1), (px2, py2), (170, 170, 170), 1)
+        cv2.putText(out, "?", (px1 + 3, max(12, py1 - 4)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5 * scale, (230, 230, 230), 1, cv2.LINE_AA)
+
+    hud = f"Fish: {n_det}   t={fmt_t(t_sec)}"
     cv2.rectangle(out, (0, 0), (int(230 * scale) + 40, int(28 * scale) + 12), (20, 20, 20), -1)
     cv2.putText(out, hud, (8, int(22 * scale) + 4), cv2.FONT_HERSHEY_SIMPLEX,
                 0.65 * scale, (255, 255, 255), 1, cv2.LINE_AA)
@@ -1559,8 +1599,10 @@ def quick_controls():
                       disabled=not ss.running, on_click=on_stop, **WIDE)
 
 
-def card(k, v, small=False):
-    return f'<div class="card"><div class="k">{k}</div><div class="v{" sm" if small else ""}">{v}</div></div>'
+def card(k, v, small=False, sub=""):
+    s = f'<div class="d">{sub}</div>' if sub else ""
+    return (f'<div class="card"><div class="k">{k}</div>'
+            f'<div class="v{" sm" if small else ""}">{v}</div>{s}</div>')
 
 
 def mini_table(headers, rows) -> str:
@@ -1617,13 +1659,15 @@ def unusual_card_html(r) -> str:
 def live_cards_html(A: Analysis) -> str:
     last = A.timeline[-1] if A.timeline else None
     cur = last["fish_count"] if last else "-"
+    pend = last.get("pending", 0) if last else 0
+    sub = f'{pend} {T("k_pending")}' if pend else ""
     spd = f'{last["mean_speed_bls"]:.2f} BL/s' if last else "-"
     b = beh(last["dominant"]) if last else "-"
     act = last["active"] if last else "-"
     ina = last["inactive"] if last else "-"
     coh = f'{last["cohesion"]:.0f}%' if last else "-"
     return ('<div class="grid4">'
-            + card(T("k_fish_detected"), cur) + card(T("k_active"), act)
+            + card(T("k_fish_detected"), cur, sub=sub) + card(T("k_active"), act)
             + card(T("k_inactive"), ina) + card(T("k_cohesion"), coh)
             + '</div><div class="grid3">'
             + card(T("k_unique_ids"), len(A.tracks)) + card(T("k_avg_speed"), spd)
@@ -1673,7 +1717,8 @@ def render_summary(A: Analysis):
     dom_b = max(BEHAVIORS, key=lambda b: A.behavior_counts[b])
     dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
     dur = fmt_t(df["time_s"].max())
-    active_pct = 100.0 * df["active"].sum() / max(int(df["fish_count"].sum()), 1)
+    # active share is measured over tracked (ID-confirmed) fish only
+    active_pct = 100.0 * df["active"].sum() / max(int(df["tracked"].sum()), 1)
     text = T("sum_text", dur=dur, beh=beh(dom_b), pct=f"{share[dom_b]:.0f}",
              pat=pat(dom_p), alerts=len(A.alerts))
 
