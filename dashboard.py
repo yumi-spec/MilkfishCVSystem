@@ -109,7 +109,8 @@ NORMAL = "Normal Swimming"
 SCHOOL = "Schooling"
 FEED = "Feeding-related Activity"
 UNUSUAL = "Unusual Movement Patterns"
-BEHAVIORS = [NORMAL, SCHOOL, FEED, UNUSUAL]
+UNSURE = "Unclassified"
+BEHAVIORS = [NORMAL, SCHOOL, FEED, UNUSUAL, UNSURE]
 
 # hatchery alert states (English reasons, used in CSV)
 R_GASP = "surface gasping"
@@ -149,12 +150,14 @@ BEH_BGR = {
     SCHOOL: (120, 200, 80),
     FEED: (230, 170, 40),
     UNUSUAL: (60, 60, 235),
+    UNSURE: (150, 150, 150),
 }
 BEH_HEX = {
     NORMAL: "#14b8a6",
     SCHOOL: "#50c878",
     FEED: "#28aae6",
     UNUSUAL: "#eb3c3c",
+    UNSURE: "#969696",
 }
 
 NAV = [
@@ -601,6 +604,60 @@ REC_KEYS = {R_GASP: "rec_gasp", R_SINK: "rec_sink", R_WALL: "rec_wall",
             R_DART: "rec_dart", R_REFUSE: "rec_refusal"}
 
 
+# ---------------- fingerling threshold table ----------------
+R_ERRATIC, R_WEAK, R_ISOL, R_BUOY = "erratic_swim", "weak_swim", "isolated_fish", "buoyancy_problem"
+R_GASP = "surface_gasp"
+KINDS = ["buoyancy", "gasp", "erratic", "weak", "isolated"]
+KIND_REASON = dict(zip(KINDS, [R_BUOY, R_GASP, R_ERRATIC, R_WEAK, R_ISOL]))
+KIND_SEV = dict(zip(KINDS, ["Critical", "Critical", "Warning", "Warning", "Warning"]))
+SHORT_REASON = {r: r for r in KIND_REASON.values()}
+REASON_KEYS = {r: "at_" + k for k, r in KIND_REASON.items()}
+REC_KEYS = {r: "rec_" + k for k, r in KIND_REASON.items()}
+# kind: (name, message EN, message HIL, action EN, action HIL)
+_NEW = {
+    "erratic": ("erratic_swim", "Heading change > 45 deg/s and speed variance > 50%.",
+                "Kalit nga pagliko kag nagabag-o-bag-o nga kadasig.",
+                "Check water quality (DO, ammonia).|Inspect for stressors.",
+                "Susiha ang tubig (DO, ammonia).|Pangitaa ang kagamo."),
+    "weak": ("weak_swim", "Speed below 20% of school average for over 3 s.",
+             "Mahinay gid ang paglangoy sobra 3 ka segundo.",
+             "Inspect fish health.|Check temperature, DO and salinity.",
+             "Susiha ang kahimtangan sang isda.|Susiha ang temperatura, DO kag salinity."),
+    "isolated": ("isolated_fish", "Over 4 body lengths from the school centre.",
+                 "Nabulag sa grupo sobra 4 ka kalawigon sang lawas.",
+                 "Monitor the individual; possible early stress or disease.",
+                 "Bantayi ang isda; posible nga stress ukon balatian."),
+    "gasp": ("surface_gasp", "3 or more surfacing events within 10 s.",
+             "3 ukon sobra nga pagsaka sa ibabaw sa sulod sang 10 s.",
+             "Check DO immediately.|Increase aeration.",
+             "Susiha dayon ang DO.|Dugangi ang aeration."),
+    "buoyancy": ("buoyancy_problem", "Sinking/floating over 2 s with unstable posture.",
+                 "Nagatunod/nagalutaw sobra 2 s kag indi lig-on ang postura.",
+                 "Remove fish for inspection; possible severe stress or disease.",
+                 "Kuhaa ang isda para usisaon; posible nga grabe nga stress ukon balatian."),
+}
+for _k, (_n, _me, _mh, _re, _rh) in _NEW.items():
+    TR["at_" + _k] = (_n, _n)
+    TR["ttl_" + _k] = (_n, _n)
+    TR["msg_" + _k] = (_me, _mh)
+    TR["rec_" + _k] = (_re, _rh)
+TR["mon_count"] = ("{n} fish now", "{n} ka isda subong")
+
+
+TR.update({
+    "feed_btn": ("Feeding: tap when feed is given", "Pagpakaon: pindota kon magpakaon"),
+    "feed_stop": ("Feeding mode ON: tap to end", "Nagapakaon: pindota kon tapos na"),
+    "feed_on": ("Feeding button ON.", "Ginsugdan ang pagpakaon."),
+    "feed_off": ("Feeding button OFF.", "Natapos ang pagpakaon."),
+})
+
+
+BEH_KEY[UNSURE] = "beh_unsure"
+BADGE_KEY[UNSURE] = "bdg_unsure"
+TR["beh_unsure"] = ("Unclassified", "Wala naklasipikar")
+TR["bdg_unsure"] = ("NO RULE MATCHED", "WALA SING NAGTUPONG")
+
+
 def T(key: str, **kw) -> str:
     """Text in the selected language (falls back to English)."""
     idx = 1 if st.session_state.get("lang") == "Hiligaynon" else 0
@@ -698,7 +755,7 @@ DEFAULTS = {
     "school_min": 3,
     "school_pol": 0.60,
     # depth layers (y_norm = y / frame height, side view)
-    "surface_y": 0.15,
+    "surface_y": 0.10,
     "bottom_y": 0.85,
     # 4A surface gasping
     "gasp_frac": 0.15,
@@ -891,6 +948,8 @@ class Analysis:
         self.feed_episodes = []
         self.await_sat = False
         self.notes = []               # info-only status log (no alert)
+        self.feed_mode = False        # set by the Feeding button
+        self.feed_base = None         # group speed before feeding (BL/s)
 
 
 if "A" not in st.session_state:
@@ -1093,6 +1152,18 @@ def on_start():
     ss.running = True
 
 
+def on_feed():
+    """Feeding button: tap when feed is given, tap again when it ends."""
+    A = st.session_state.A
+    A.feed_mode = not A.feed_mode
+    t_now = A.timeline[-1]["time_s"] if A.timeline else 0.0
+    if A.feed_mode:
+        v = [r["mean_speed_bls"] for r in A.timeline
+             if t_now - r["time_s"] <= 10.0 and r["tracked"]]
+        A.feed_base = sum(v) / len(v) if v else None
+    A.notes.append(make_note(t_now, "feed_on" if A.feed_mode else "feed_off"))
+
+
 def on_stop():
     st.session_state.running = False
 
@@ -1285,88 +1356,105 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     away_frac = float((cosc[valid_c] < -0.3).mean()) if valid_c.any() else 0.0
 
     # =======================================================================
-    # HATCHERY BASELINE METRICS
+    # THRESHOLD TABLE CLASSIFICATION
     # =======================================================================
-    base = max(float(cfg["baseline_speed"]), 0.1)        # 1.0x speed in BL/s
+    base = max(float(cfg["baseline_speed"]), 0.1)
     mean_x = mean_spd / base
-    enough = n >= max(2, int(cfg["school_min"]))
-    ynorm = (P[:, 1] / max(h, 1)) if n else np.zeros(0)  # 0 = surface, 1 = bottom
-    surf = ynorm < cfg["surface_y"]
-    bott = ynorm > cfg["bottom_y"]
-    f_surf = float(surf.mean()) if n else 0.0
-    f_bott = float(bott.mean()) if n else 0.0
-    spd_surf = float(spd[surf].mean()) if surf.any() else 0.0
-    spd_bott = float(spd[bott].mean()) if bott.any() else 0.0
-    med_bl = float(np.median(BL)) if n else 1.0
-    over = BL > cfg["wall_size_x"] * med_bl               # oversized foreground
-    f_over = float(over.mean()) if n else 0.0
-    sharp = np.array([max(list(t.turns)[-5:] or [0.0]) >= cfg["dart_turn"] for t in act],
-                     dtype=bool) if n else np.zeros(0, bool)
-    f_sharp = float(sharp.mean()) if n else 0.0
-    bands = np.digitize(ynorm, [1 / 3, 2 / 3]) if n else np.zeros(0, int)
-    all_depths = bool(n and len(set(bands.tolist())) == 3)  # fish in top, middle and bottom
-
-    # feeding window (feed logged): used to suppress the wall-pressing alert
-    feed_window = bool(cfg["feed_enabled"] and cfg["feed_start"] <= t_sec
-                       <= cfg["feed_start"] + cfg["refuse_min"] * 60.0)
-    # Feeding state: speed 1.35x-2.20x baseline and NND <= 0.80 BL
-    feeding_now = bool(
-        n >= 2 and cfg["feed_speed_lo"] * base <= mean_spd <= cfg["feed_speed_hi"] * base
-        and nn_bl <= cfg["feed_nnd"]
-        and (not cfg["feed_enabled"] or t_sec >= cfg["feed_start"]))
-
-    live = {
-        "gasp": bool(enough and f_surf > cfg["gasp_frac"]
-                     and spd_surf < cfg["gasp_speed_x"] * base and pol < cfg["gasp_pol"]),
-        "sink": bool(enough and f_bott > cfg["sink_frac"]
-                     and spd_bott < cfg["sink_speed_x"] * base and pol < cfg["sink_pol"]),
-        "wall": bool(enough and cfg["daylight"] and not feed_window
-                     and f_over > cfg["wall_frac"] and pol < cfg["wall_pol"]),
-        "dart": bool(enough and mean_spd > cfg["dart_speed_x"] * base
-                     and pol < cfg["dart_pol"] and f_sharp >= cfg["dart_turn_frac"]
-                     and all_depths),
-    }
-    need = {"gasp": cfg["gasp_sec"], "sink": cfg["sink_sec"],
-            "wall": cfg["wall_sec"], "dart": cfg["dart_sec"]}
-    conf, elapsed = {}, {}
-    for k in ("gasp", "sink", "wall", "dart"):
-        conf[k], elapsed[k] = sustain(A, k, live[k], t_sec, need[k])
-
-    # ---- behavior classification per fish
+    enough = n >= 3
+    ynorm = (P[:, 1] / max(h, 1)) if n else np.zeros(0)
+    f_surf = float((ynorm < 0.10).mean()) if n else 0.0
+    f_bott = float((ynorm > cfg["bottom_y"]).mean()) if n else 0.0
+    f_over = f_sharp = 0.0
+    D = np.linalg.norm(P[:, None, :] - P[None, :, :], axis=2) if n else np.zeros((0, 0))
+    is_school = np.zeros(n, bool)
     counts = Counter()
     for i, t in enumerate(act):
-        reason = ""
-        if conf["dart"] and (sharp[i] or t.speed >= cfg["dart_speed_x"] * base):
-            reason = R_DART
-        elif conf["wall"] and over[i]:
-            reason = R_WALL
-        elif conf["gasp"] and surf[i] and t.speed < cfg["gasp_speed_x"] * base:
-            reason = R_GASP
-        elif conf["sink"] and bott[i] and t.speed < cfg["sink_speed_x"] * base:
-            reason = R_SINK
-        t.reason = reason
+        hist = getattr(t, "hist", None)
+        if hist is None or (hist and t_sec - hist[-1][0] > 1.0):
+            hist = t.hist = deque()
+            t.surf_events, t.in_surf, t.weak_since = deque(), None, None
+        x, y = float(P[i, 0]), float(P[i, 1])
+        bw, bh = t.box[2] - t.box[0], t.box[3] - t.box[1]
+        hist.append((t_sec, t.speed, t.heading, x, y, bw / max(bh, 1)))
+        while t_sec - hist[0][0] > 10.0:
+            hist.popleft()
+        last1 = [s for s in hist if t_sec - s[0] <= 1.0]
+        last3 = [s for s in hist if t_sec - s[0] <= 3.0]
 
-        if reason:
-            raw = UNUSUAL
-        elif feeding_now and t.speed >= cfg["feed_speed_lo"] * base:
-            raw = FEED
-        elif is_school[i]:
-            raw = SCHOOL
-        else:
-            raw = NORMAL
+        v = np.array([s[1] for s in last3])
+        ready = len(v) >= 4 and t_sec - last3[0][0] >= 1.0
+        cv = float(v.std() / max(v.mean(), 1e-6))          # speed variance
+        turns = [(angdiff(b[2], a[2]), b[0] - a[0]) for a, b in zip(last1, last1[1:])
+                 if a[2] is not None and b[2] is not None]
+        rate = sum(d for d, _ in turns) / max(sum(s for _, s in turns), 1e-6)
+
+        others = np.delete(np.arange(n), i)
+        # surfacing: each entry into the top 10% of the frame
+        yn = y / h
+        if yn < 0.10:
+            if t.in_surf is False:
+                t.surf_events.append(t_sec)
+            t.in_surf = True
+        elif yn > 0.12:
+            t.in_surf = False
+        while t.surf_events and t_sec - t.surf_events[0] > 10.0:
+            t.surf_events.popleft()
+
+        # sinking / floating for over 2 s with unstable box shape
+        win = [s for s in hist if t_sec - s[0] <= 2.5]
+        buoy = False
+        if t_sec - win[0][0] > 2.0:
+            dy = np.diff([s[4] for s in win])
+            net_y, net_x = float(dy.sum()), win[-1][3] - win[0][3]
+            ar = np.array([s[5] for s in win])
+            buoy = bool(abs(net_y) > max(abs(net_x), 0.5 * t.bl)
+                        and (np.sign(dy) == np.sign(net_y)).mean() >= 0.8
+                        and ar.std() / ar.mean() > 0.30)
+
+        # weak: below 20% of the other fish's average for over 3 s
+        weak_now = n >= 3 and t.speed < 0.20 * float(spd[others].mean())
+        t.weak_since = (t.weak_since if t.weak_since is not None else t_sec) if weak_now else None
+        weak = t.weak_since is not None and t_sec - t.weak_since > 3.0
+
+        isolated = bool(n >= 3 and np.linalg.norm(
+            P[i] - np.median(P[others], axis=0)) > 4.0 * t.bl)
+
+        # feeding: +40% speed, tight cluster, upward movement
+        before = [s[1] for s in hist if t_sec - s[0] > 1.0]
+        path = sum(math.hypot(b[3] - a[3], b[4] - a[4]) for a, b in zip(last1, last1[1:]))
+        # speed before the button was tapped; else this fish's own recent speed
+        ref_spd = A.feed_base or (float(np.mean(before)) if len(before) >= 4 else 0.0)
+        feeding = bool(
+            A.feed_mode and ref_spd > cfg["min_move"]
+            and np.mean([s[1] for s in last1]) > 1.4 * ref_spd
+            and (D[i, others] < 2.0 * t.bl).sum() >= 2
+            and path > 0 and (last1[0][4] - y) / path > 0.30)
+
+        if t.heading is not None:
+            is_school[i] = any(D[i, j] < 1.5 * t.bl and act[j].heading is not None
+                               and angdiff(t.heading, act[j].heading) < 25 for j in others)
+
+        reason = (R_BUOY if buoy else
+                  R_GASP if len(t.surf_events) >= 3 else
+                  R_ERRATIC if ready and rate > 45 and cv > 0.50 else
+                  R_WEAK if weak else
+                  R_ISOL if isolated else "")
+        t.reason = reason
+        calm = ready and cv < 0.15 and rate < 20      # normal_swim rule
+        raw = (UNUSUAL if reason else FEED if feeding else SCHOOL if is_school[i]
+               else NORMAL if calm else UNSURE)
         t.raw_labels.append(raw)
-        if raw == UNUSUAL:
-            t.label = UNUSUAL
-        else:
-            rl = [x for x in t.raw_labels if x != UNUSUAL] or [raw]
-            t.label = Counter(rl).most_common(1)[0][0]
-        t.counts[t.label] += 1
+        t.label = raw
+        t.counts[raw] += 1
         t.dir_counts[DIR_KEYS[compass_idx(t.heading)] if t.heading is not None
                      else "dir_still"] += 1
-        if t.label == UNUSUAL:
-            t.reason_counts[t.reason or "irregular movement"] += 1
-        A.behavior_counts[t.label] += 1
-        counts[t.label] += 1
+        if reason:
+            t.reason_counts[reason] += 1
+        A.behavior_counts[raw] += 1
+        counts[raw] += 1
+
+    feeding_now = counts[FEED] > 0
+    conf = {k: any(t.reason == r for t in act) for k, r in KIND_REASON.items()}
 
     n_unusual = counts[UNUSUAL]
     dominant = counts.most_common(1)[0][0] if counts else "-"
@@ -1381,7 +1469,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     elif n and float(is_school.mean()) >= 0.5:
         gstate = SCHOOL
     else:
-        gstate = NORMAL
+        gstate = NORMAL if counts[NORMAL] >= counts[UNSURE] else UNSURE
 
     # ---- feeding episodes + info-only status log
     if feeding_now:
@@ -1464,7 +1552,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                pattern=pattern, direction=dkey, state=gstate,
                unusual_detail=udetail,
                normal=counts[NORMAL], schooling=counts[SCHOOL],
-               feeding=counts[FEED], unusual=n_unusual, dominant=dominant)
+               feeding=counts[FEED], unusual=n_unusual, unclassified=counts[UNSURE], dominant=dominant)
     A.timeline.append(row)
 
     # ---- persistent unusual-movement log (events stay on screen, never removed)
@@ -1482,40 +1570,14 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             ev["t1"] = t_sec
 
     # ---- alerts
-    new_alerts = []
-    for k in ("dart", "wall", "gasp", "sink"):
-        if conf[k] and t_sec - A.last_alert.get(k, -1e9) >= cfg["alert_cooldown"]:
-            ids = [t.id for t in act if t.reason == KIND_REASON[k]] or [t.id for t in act]
+    new_alerts, A.monitor = [], []
+    for k in KINDS:
+        ids = [t.id for t in act if t.reason == KIND_REASON[k]]
+        if ids and t_sec - A.last_alert.get(k, -1e9) >= cfg["alert_cooldown"]:
             new_alerts.append(make_alert(k, KIND_SEV[k], t_sec, ids, f"{len(ids)}/{n}"))
             A.last_alert[k] = t_sec
-
-    # 2-Warn feed refusal: feed logged, but no Feeding state within the wait time
-    ref_met = bool(cfg["feed_enabled"] and t_sec >= cfg["feed_start"] and not A.feed_seen)
-    ref_el = max(0.0, t_sec - cfg["feed_start"]) if ref_met else 0.0
-    ref_need = cfg["refuse_min"] * 60.0
-    if ref_met and not A.refusal_alerted and ref_el >= ref_need:
-        ids = [t.id for t in act]
-        new_alerts.append(make_alert("refusal", KIND_SEV["refusal"], t_sec, ids,
-                                     f"{n}/{n}"))
-        A.refusal_alerted = True
-        A.events.append({"reason": R_REFUSE, "ids": set(ids), "t0": t_sec, "t1": t_sec})
+        A.monitor.append((k, bool(ids), 0, 0, bool(ids), ("mon_count", dict(n=len(ids)))))
     A.alerts.extend(new_alerts)
-
-    # ---- live rows for the baseline monitor card
-    pc = f"{pol:.2f}"
-    A.monitor = [
-        ("gasp", live["gasp"], elapsed["gasp"], need["gasp"], conf["gasp"],
-         ("mon_gasp_fmt", dict(a=f"{f_surf * 100:.0f}", b=f"{spd_surf / base:.2f}", c=pc))),
-        ("sink", live["sink"], elapsed["sink"], need["sink"], conf["sink"],
-         ("mon_sink_fmt", dict(a=f"{f_bott * 100:.0f}", b=f"{spd_bott / base:.2f}", c=pc))),
-        ("wall", live["wall"], elapsed["wall"], need["wall"], conf["wall"],
-         ("mon_wall_fmt", dict(a=f"{f_over * 100:.0f}", b="", c=pc))),
-        ("dart", live["dart"], elapsed["dart"], need["dart"], conf["dart"],
-         ("mon_dart_fmt", dict(a=f"{f_sharp * 100:.0f}", b=f"{mean_x:.2f}", c=pc))),
-        ("refusal", ref_met, ref_el, ref_need, A.refusal_alerted,
-         ("mon_fed", dict(v=("yes" if A.feed_seen else "no")))
-         if cfg["feed_enabled"] else ("mon_na", {})),
-    ]
 
     # ---- annotate
     out = frame.copy()
@@ -1532,8 +1594,9 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         x1, y1, x2, y2 = t.box
         cv2.rectangle(out, (x1, y1), (x2, y2), col, 2)
         txt = f"#{t.id} {t.speed:.1f}BL/s"
-        if t.label == UNUSUAL:
-            txt += " | " + SHORT_REASON.get(t.reason, "unusual")
+        txt += " | " + (SHORT_REASON.get(t.reason, "unusual") if t.label == UNUSUAL else
+                        {NORMAL: "normal_swim", SCHOOL: "schooling", FEED: "feeding",
+                         UNSURE: "unclassified"}[t.label])
         (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.5 * scale, 1)
         cv2.rectangle(out, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), col, -1)
         cv2.putText(out, txt, (x1 + 3, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX,
@@ -1982,7 +2045,12 @@ def info_chips_html(info) -> str:
 
 
 def legend_html() -> str:
-    return '<div class="legend">' + "".join(
+    actions = ('<div class="legend">'
+               '<span><b>normal_swim:</b> Continue monitoring; no action needed</span>'
+               '<span><b>schooling:</b> Healthy schooling; maintain current conditions</span>'
+               '<span><b>feeding:</b> Feeding detected; ensure feed distribution is even</span>'
+               '</div>')
+    return actions + '<div class="legend">' + "".join(
         f'<span><i style="background:{BEH_HEX[b]}"></i>{beh(b)}</span>'
         for b in BEHAVIORS) + "</div>"
 
@@ -2103,6 +2171,9 @@ def page_dashboard(cfg):
 
     ui_video = st.empty()
     ui_prog = st.empty()
+    st.button(T("feed_stop" if A.feed_mode else "feed_btn"), key="btn_feed",
+              icon=":material/restaurant:", on_click=on_feed,
+              disabled=not ss.video_path, **WIDE)
     st.markdown(legend_html(), unsafe_allow_html=True)
     st.markdown(info_chips_html(info), unsafe_allow_html=True)
     ui_sum = st.empty()          # overall result appears here, above the live cards
@@ -2244,9 +2315,9 @@ def page_analytics(cfg):
         st.dataframe(bd, **WIDE)
     with c2:
         st.subheader(T("sub_beh_time"))
-        st.line_chart(df.set_index("time_s")[["normal", "schooling", "feeding", "unusual"]]
+        st.line_chart(df.set_index("time_s")[["normal", "schooling", "feeding", "unusual", "unclassified"]]
                       .rename(columns={"normal": beh(NORMAL), "schooling": beh(SCHOOL),
-                                       "feeding": beh(FEED), "unusual": beh(UNUSUAL)}))
+                                       "feeding": beh(FEED), "unusual": beh(UNUSUAL), "unclassified": beh(UNSURE)}))
 
     c3, c4 = st.columns(2)
     with c3:
@@ -2421,33 +2492,19 @@ def page_settings(cfg):
         st.slider(T("s_surface_y"), 0.05, 0.40, step=0.01, key="surface_y")
         st.slider(T("s_bottom_y"), 0.60, 0.95, step=0.01, key="bottom_y")
 
-        st.markdown(f"**{T('s_h_gasp')}**")
-        _state_sliders("gasp")
-        st.slider(T("s_sustain"), 5, 900, step=5, key="gasp_sec")
-
-        st.markdown(f"**{T('s_h_sink')}**")
-        _state_sliders("sink")
-        st.slider(T("s_sustain"), 5, 600, step=5, key="sink_sec")
-
-        st.markdown(f"**{T('s_h_wall')}**")
-        st.slider(T("s_wall_size"), 1.2, 4.0, step=0.1, key="wall_size_x")
-        st.slider(T("s_frac"), 0.05, 0.60, step=0.05, key="wall_frac")
-        st.slider(T("s_pol_lt"), 0.05, 0.90, step=0.05, key="wall_pol")
-        st.slider(T("s_sustain"), 2, 300, key="wall_sec")
-
-        st.markdown(f"**{T('s_h_dart')}**")
-        st.slider(T("s_dart_speed"), 1.0, 5.0, step=0.1, key="dart_speed_x")
-        st.slider(T("s_pol_lt"), 0.05, 0.90, step=0.05, key="dart_pol")
-        st.slider(T("s_dart_turn"), 45, 150, key="dart_turn")
-        st.slider(T("s_dart_turn_frac"), 0.05, 1.00, step=0.05, key="dart_turn_frac")
-        st.slider(T("s_sustain"), 2, 120, key="dart_sec")
+        st.markdown("""
+| Label | Threshold (fixed) | Level |
+|---|---|---|
+| normal_swim | speed variance < 15%, heading change < 20°/s | Normal |
+| schooling | neighbor < 1.5 BL, heading difference < 25° | Normal |
+| feeding | speed up > 40%, cluster < 2 BL, upward > 30% | Normal |
+| erratic_swim | heading > 45°/s, speed variance > 50% | Warning |
+| weak_swim | < 20% of school speed for > 3 s | Warning |
+| isolated_fish | > 4 BL from school centre | Warning |
+| surface_gasp | 3+ surfacings in 10 s, top 10% | Critical |
+| buoyancy_problem | sinking/floating > 2 s, instability > 30% | Critical |
+""")
     with t4:
-        st.toggle(T("s_feed_known"), key="feed_enabled")
-        st.number_input(T("s_feed_start"), min_value=0.0, step=1.0, key="feed_start")
-        st.slider(T("s_refuse_min"), 0.5, 60.0, step=0.5, key="refuse_min")
-        st.slider(T("s_feed_lo"), 0.5, 3.0, step=0.05, key="feed_speed_lo")
-        st.slider(T("s_feed_hi"), 1.0, 4.0, step=0.05, key="feed_speed_hi")
-        st.slider(T("s_feed_nnd"), 0.2, 3.0, step=0.05, key="feed_nnd")
         st.markdown(f"**{T('s_alerts_head')}**")
         st.slider(T("s_alert_cd"), 5, 600, step=5, key="alert_cooldown")
     st.button(T("s_restore"), on_click=restore_defaults)
