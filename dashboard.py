@@ -111,6 +111,7 @@ FEED = "Feeding-related Activity"
 UNUSUAL = "Unusual Movement Patterns"
 UNSURE = "Unclassified"
 BEHAVIORS = [NORMAL, SCHOOL, FEED, UNUSUAL, UNSURE]
+SHOWN = [NORMAL, SCHOOL, FEED, UNUSUAL]   # "Unclassified" is not shown on the dashboard
 
 # hatchery alert states (English reasons, used in CSV)
 R_GASP = "surface gasping"
@@ -524,6 +525,8 @@ TR = {
     "s_clip": ("CLAHE clip limit", "CLAHE clip limit"),
     "s_tile": ("CLAHE tile grid size", "CLAHE tile grid size"),
     "s_stride": ("Process every Nth frame", "Proseso kada ika-N nga frame"),
+    "s_realtime": ("Play video live (real-time speed, smooth playback)",
+                   "Ipakita ang video nga live (kadasig sang tuod nga video, hapuhap nga pagpakita)"),
     "s_maxw": ("Max working width (px)", "Pinakamataas nga kalapad sang pagtrabaho (px)"),
     "s_fast": ("Fast tracking (lightweight appearance features, much faster)",
                "Dasig nga pagsubay (gaan nga appearance features, mas dasig)"),
@@ -668,6 +671,12 @@ def T(key: str, **kw) -> str:
     return text.format(**kw) if kw else text
 
 
+def top_beh(counts, default=NORMAL):
+    """Most frequent shown behavior of a Counter (Unclassified is ignored)."""
+    best = max(SHOWN, key=lambda b: counts.get(b, 0))
+    return best if counts.get(best, 0) > 0 else default
+
+
 def beh(b: str) -> str:
     return T(BEH_KEY[b]) if b in BEH_KEY else b
 
@@ -785,6 +794,8 @@ DEFAULTS = {
     "feed_speed_lo": 1.35,
     "feed_speed_hi": 2.20,
     "feed_nnd": 0.80,
+    # playback
+    "realtime": True,           # play the video live at its own speed
     # alerts
     "alert_cooldown": 60,
 }
@@ -834,6 +845,7 @@ def reuse_lost_id(A, ltrb, t_sec, seen, max_gap=10.0, max_dist_bl=4.0):
     if best is not None:
         # clear stale motion history so the gap does not look like a fast jump
         best.pts.clear()
+        best.trail.clear()
         best.turns.clear()
         best.heading = None
         best.still_since = None
@@ -848,7 +860,7 @@ class TrackStat:
         self.first_t = t_sec
         self.last_t = t_sec
         self.pts = deque(maxlen=8)
-        self.trail = deque(maxlen=40)
+        self.trail = deque(maxlen=20)
         self.path: list = []
         self.bl = None
         self.box = (0, 0, 0, 0)
@@ -936,6 +948,7 @@ class Analysis:
         self.bg = None
         self.alias = {}               # new DeepSORT id -> reused old fish id
         self.events = []              # persistent unusual-movement log
+        self.overlay = None           # last drawn boxes, reused on in-between frames
         # baseline state machines
         self.since = {}               # kind -> video time the condition started
         self.last_true = {}           # kind -> last video time the condition was true
@@ -1213,6 +1226,36 @@ def sustain(A, key, cond, t_sec, need, grace=3.0):
     return (st0 is not None and elapsed >= need), elapsed
 
 
+def draw_overlay(out, ov, cfg, t_sec):
+    """Draw depth guides, boxes, trails, labels and the HUD onto a BGR frame."""
+    h, w = out.shape[:2]
+    scale = max(0.5, w / 1280.0 * 0.9)
+    for yy in (cfg["surface_y"], cfg["bottom_y"]):          # depth layer guides
+        y_px = int(h * yy)
+        for x0 in range(0, w, 24):
+            cv2.line(out, (x0, y_px), (min(w, x0 + 10), y_px), (150, 150, 150), 1)
+    for (x1, y1, x2, y2), col, txt, trail in ov["tracks"]:
+        if len(trail) > 1:
+            cv2.polylines(out, [np.array(trail, np.int32).reshape(-1, 1, 2)],
+                          False, col, 1, cv2.LINE_AA)
+        cv2.rectangle(out, (x1, y1), (x2, y2), col, 2)
+        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.5 * scale, 1)
+        cv2.rectangle(out, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), col, -1)
+        cv2.putText(out, txt, (x1 + 3, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5 * scale, (255, 255, 255), 1, cv2.LINE_AA)
+    # detections that have no confirmed ID yet: grey box with "?"
+    for (px1, py1, px2, py2) in ov["pending"]:
+        px1, py1, px2, py2 = int(px1), int(py1), int(px2), int(py2)
+        cv2.rectangle(out, (px1, py1), (px2, py2), (170, 170, 170), 1)
+        cv2.putText(out, "?", (px1 + 3, max(12, py1 - 4)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5 * scale, (230, 230, 230), 1, cv2.LINE_AA)
+    hud = f"Fish: {ov['n']}   t={fmt_t(t_sec)}"
+    cv2.rectangle(out, (0, 0), (int(230 * scale) + 40, int(28 * scale) + 12), (20, 20, 20), -1)
+    cv2.putText(out, hud, (8, int(22 * scale) + 4), cv2.FONT_HERSHEY_SIMPLEX,
+                0.65 * scale, (255, 255, 255), 1, cv2.LINE_AA)
+    return out
+
+
 def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     """CLAHE -> YOLOv8 -> DeepSORT -> normal states / hatchery baseline alerts."""
     t_sec = idx / fps
@@ -1469,7 +1512,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     elif n and float(is_school.mean()) >= 0.5:
         gstate = SCHOOL
     else:
-        gstate = NORMAL if counts[NORMAL] >= counts[UNSURE] else UNSURE
+        gstate = NORMAL
 
     # ---- feeding episodes + info-only status log
     if feeding_now:
@@ -1579,40 +1622,18 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         A.monitor.append((k, bool(ids), 0, 0, bool(ids), ("mon_count", dict(n=len(ids)))))
     A.alerts.extend(new_alerts)
 
-    # ---- annotate
-    out = frame.copy()
-    scale = max(0.5, w / 1280.0 * 0.9)
-    for yy in (cfg["surface_y"], cfg["bottom_y"]):          # depth layer guides
-        y_px = int(h * yy)
-        for x0 in range(0, w, 24):
-            cv2.line(out, (x0, y_px), (min(w, x0 + 10), y_px), (150, 150, 150), 1)
+    # ---- annotate (the overlay is cached so in-between frames can reuse it)
+    tr_ov = []
     for t in act:
-        col = BEH_BGR[t.label]
-        if len(t.trail) > 1:
-            cv2.polylines(out, [np.array(t.trail, np.int32).reshape(-1, 1, 2)],
-                          False, col, 1, cv2.LINE_AA)
-        x1, y1, x2, y2 = t.box
-        cv2.rectangle(out, (x1, y1), (x2, y2), col, 2)
         txt = f"#{t.id} {t.speed:.1f}BL/s"
-        txt += " | " + (SHORT_REASON.get(t.reason, "unusual") if t.label == UNUSUAL else
-                        {NORMAL: "normal_swim", SCHOOL: "schooling", FEED: "feeding",
-                         UNSURE: "unclassified"}[t.label])
-        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.5 * scale, 1)
-        cv2.rectangle(out, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), col, -1)
-        cv2.putText(out, txt, (x1 + 3, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5 * scale, (255, 255, 255), 1, cv2.LINE_AA)
-
-    # detections that have no confirmed ID yet: grey box with "?"
-    for (px1, py1, px2, py2) in pending:
-        px1, py1, px2, py2 = int(px1), int(py1), int(px2), int(py2)
-        cv2.rectangle(out, (px1, py1), (px2, py2), (170, 170, 170), 1)
-        cv2.putText(out, "?", (px1 + 3, max(12, py1 - 4)), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5 * scale, (230, 230, 230), 1, cv2.LINE_AA)
-
-    hud = f"Fish: {n_det}   t={fmt_t(t_sec)}"
-    cv2.rectangle(out, (0, 0), (int(230 * scale) + 40, int(28 * scale) + 12), (20, 20, 20), -1)
-    cv2.putText(out, hud, (8, int(22 * scale) + 4), cv2.FONT_HERSHEY_SIMPLEX,
-                0.65 * scale, (255, 255, 255), 1, cv2.LINE_AA)
+        tag = (SHORT_REASON.get(t.reason, "unusual") if t.label == UNUSUAL else
+               {NORMAL: "normal_swim", SCHOOL: "schooling", FEED: "feeding",
+                UNSURE: ""}[t.label])
+        if tag:
+            txt += " | " + tag
+        tr_ov.append((t.box, BEH_BGR[t.label], txt, list(t.trail)))
+    A.overlay = dict(tracks=tr_ov, pending=list(pending), n=n_det)
+    out = draw_overlay(frame.copy(), A.overlay, cfg, t_sec)
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB), row, new_alerts
 
 
@@ -2057,7 +2078,7 @@ def info_chips_html(info) -> str:
 def legend_html() -> str:
     return '<div class="legend">' + "".join(
         f'<span><i style="background:{BEH_HEX[b]}"></i>{beh(b)}</span>'
-        for b in BEHAVIORS) + "</div>"
+        for b in SHOWN) + "</div>"
 
 
 def show_frame(ui_video, rgb):
@@ -2077,7 +2098,7 @@ def summary_pattern_card_html(A: Analysis) -> str:
         if not t.n:
             continue
         dk = t.dir_counts.most_common(1)[0][0] if t.dir_counts else "dir_still"
-        dl = t.counts.most_common(1)[0][0] if t.counts else NORMAL
+        dl = top_beh(t.counts)
         rows.append([f"#{t.id}", T(dk), f"{t.sum_speed / max(t.n, 1):.1f}", beh_dot(dl)])
     table = ('<div class="tblwrap">' + mini_table(
         [T("col_id"), T("k_direction"), T("col_speed"), T("col_behavior")], rows)
@@ -2090,8 +2111,8 @@ def summary_pattern_card_html(A: Analysis) -> str:
 def render_summary(A: Analysis, partial: bool = False):
     """Overall result of the observation, shown after the video has finished."""
     df = pd.DataFrame(A.timeline)
-    tot = sum(A.behavior_counts.values()) or 1
-    share = {b: 100.0 * A.behavior_counts[b] / tot for b in BEHAVIORS}
+    tot = sum(A.behavior_counts[b] for b in SHOWN) or 1
+    share = {b: 100.0 * A.behavior_counts[b] / tot for b in SHOWN}
     n_c = sum(1 for a in A.alerts if a["severity"] == "Critical")
     n_w = len(A.alerts) - n_c
     if n_c or share[UNUSUAL] >= 10:
@@ -2100,7 +2121,7 @@ def render_summary(A: Analysis, partial: bool = False):
         vk, cls = "sum_v_watch", "warn"
     else:
         vk, cls = "sum_v_ok", "good"
-    dom_b = max(BEHAVIORS, key=lambda b: A.behavior_counts[b])
+    dom_b = max(SHOWN, key=lambda b: A.behavior_counts[b])
     dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
     dur = fmt_t(df["time_s"].max())
     # active share is measured over tracked (ID-confirmed) fish only
@@ -2131,7 +2152,7 @@ def render_summary(A: Analysis, partial: bool = False):
              for r, ids in sorted(agg.items(), key=lambda kv: -len(kv[1]))]
     none_row = [[T("sum_none"), "", "", ""]]
 
-    brows = [[beh_dot(b), f"{share[b]:.1f}"] for b in BEHAVIORS]
+    brows = [[beh_dot(b), f"{share[b]:.1f}"] for b in SHOWN]
     prows = [[pat(p), f"{100.0 * A.pattern_counts[p] / max(sum(A.pattern_counts.values()), 1):.1f}"]
              for p in PATTERNS if A.pattern_counts[p]] or [["-", ""]]
     arows = [[T("at_" + k), by_type[k]] for k in KINDS]
@@ -2238,6 +2259,9 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
     dt = stride / fps
     total = max(1, info["frames"])
     last_ui = 0.0
+    realtime = bool(cfg.get("realtime", True))
+    ui_gap = 0.04 if realtime else 0.08          # ~25 screen updates per second
+    wall0, t0 = time.time(), A.pos / fps         # clock used to play at video speed
 
     while ss.running:
         if not cap.grab():
@@ -2246,32 +2270,49 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
             break
         idx = A.pos
         A.pos += 1
-        if idx % stride:
-            continue
+        analyse = (idx % stride == 0)
+        show = realtime and A.overlay is not None and (time.time() - last_ui >= ui_gap)
+        if not analyse and not show:
+            continue                              # skip quickly, nothing to draw
         ok, frame = cap.retrieve()
         if not ok:
             continue
-        try:
-            rgb, row, alerts = analyze_frame(frame, idx, A, model, cfg, fps, dt)
-        except Exception as e:
-            ss.running = False
-            cap.release()
-            ui_prog.error(T("err_run", idx=idx, e=f"{type(e).__name__}: {e}"))
-            with st.expander(T("err_details")):
-                st.code(traceback.format_exc())
-            return
+        alerts = []
+        if analyse:
+            try:
+                rgb, row, alerts = analyze_frame(frame, idx, A, model, cfg, fps, dt)
+            except Exception as e:
+                ss.running = False
+                cap.release()
+                ui_prog.error(T("err_run", idx=idx, e=f"{type(e).__name__}: {e}"))
+                with st.expander(T("err_details")):
+                    st.code(traceback.format_exc())
+                return
+        else:
+            # in-between frame: show the real video with the latest detections drawn on it
+            ww, wh = A.work_size
+            f = frame if frame.shape[1] == ww else cv2.resize(
+                frame, (ww, wh), interpolation=cv2.INTER_AREA)
+            rgb = cv2.cvtColor(draw_overlay(f.copy(), A.overlay, cfg, idx / fps),
+                               cv2.COLOR_BGR2RGB)
         ss.last_frame = rgb
-        time.sleep(0.005)  # yield so Streamlit can answer health checks
 
-        # throttle browser updates so the UI never slows the analysis down
+        if realtime:                              # wait so the video plays at its real speed
+            ahead = wall0 + (idx / fps - t0) - time.time()
+            if ahead > 0:
+                time.sleep(min(ahead, 0.25))
+        else:
+            time.sleep(0.005)                     # yield so Streamlit can answer health checks
+
         now = time.time()
-        if now - last_ui >= 0.08:
+        if now - last_ui >= ui_gap:
             last_ui = now
             show_frame(ui_video, rgb)
             ui_prog.progress(min(1.0, A.pos / total),
                              text=T("frame_progress_t", pos=A.pos, total=info["frames"],
                                     t=fmt_t(idx / fps)))
-            ui_cards.markdown(live_cards_html(A), unsafe_allow_html=True)
+            if analyse or idx % (stride * 2) == 0:
+                ui_cards.markdown(live_cards_html(A), unsafe_allow_html=True)
 
         critical = False
         for alert in alerts:
@@ -2300,7 +2341,7 @@ def page_analytics(cfg):
         return
 
     df = pd.DataFrame(A.timeline)
-    dom = beh(A.behavior_counts.most_common(1)[0][0]) if A.behavior_counts else "-"
+    dom = beh(top_beh(A.behavior_counts)) if A.behavior_counts else "-"
     st.markdown(
         '<div class="grid5">'
         + card(T("frames_analysed"), A.n_proc)
@@ -2312,17 +2353,17 @@ def page_analytics(cfg):
     c1, c2 = st.columns([1, 2])
     with c1:
         st.subheader(T("sub_beh_dist"))
-        tot = sum(A.behavior_counts.values()) or 1
+        tot = sum(A.behavior_counts[b] for b in SHOWN) or 1
         bd = pd.DataFrame({T("share_pct"): [round(100 * A.behavior_counts[b] / tot, 1)
-                                            for b in BEHAVIORS]},
-                          index=[beh(b) for b in BEHAVIORS])
+                                            for b in SHOWN]},
+                          index=[beh(b) for b in SHOWN])
         st.bar_chart(bd)
         st.dataframe(bd, **WIDE)
     with c2:
         st.subheader(T("sub_beh_time"))
-        st.line_chart(df.set_index("time_s")[["normal", "schooling", "feeding", "unusual", "unclassified"]]
+        st.line_chart(df.set_index("time_s")[["normal", "schooling", "feeding", "unusual"]]
                       .rename(columns={"normal": beh(NORMAL), "schooling": beh(SCHOOL),
-                                       "feeding": beh(FEED), "unusual": beh(UNUSUAL), "unclassified": beh(UNSURE)}))
+                                       "feeding": beh(FEED), "unusual": beh(UNUSUAL)}))
 
     c3, c4 = st.columns(2)
     with c3:
@@ -2364,7 +2405,7 @@ def page_analytics(cfg):
     st.subheader(T("sub_per_fish"))
     rows = []
     for t in A.tracks.values():
-        dm = t.counts.most_common(1)[0][0] if t.counts else "-"
+        dm = top_beh(t.counts) if t.counts else "-"
         un = 100 * t.counts[UNUSUAL] / max(t.n, 1)
         rows.append({"Track ID": t.id, "First seen (s)": round(t.first_t, 1),
                      "Last seen (s)": round(t.last_t, 1), "Samples": t.n,
@@ -2479,6 +2520,7 @@ def page_settings(cfg):
         st.slider(T("s_clip"), 1.0, 8.0, step=0.5, key="clahe_clip")
         st.slider(T("s_tile"), 2, 16, key="clahe_tile")
         st.slider(T("s_stride"), 1, 10, key="stride")
+        st.toggle(T("s_realtime"), key="realtime")
         st.selectbox(T("s_maxw"), [640, 800, 960, 1280, 1600], key="max_width")
         st.markdown("**DeepSORT**")
         st.slider(T("s_ds_age"), 5, 90, key="ds_max_age")
