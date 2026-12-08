@@ -1,7 +1,7 @@
 """
 Intelligent Computer Vision for Automated Monitoring and Behavioral Analysis
 (Chanos chanos) - Swimming Behavior Monitoring System
-Minimalist UI Layout
+Minimalist Mobile-First UI Layout
 """
 from __future__ import annotations
 import base64
@@ -54,7 +54,7 @@ st.set_page_config(
     page_title=f"{APP_TITLE} {APP_SPECIES}",
     page_icon=_page_icon(),
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",
 )
 
 try:
@@ -192,8 +192,8 @@ TR = {
     "stop": ("Stop", "Stop"),
     "upload": ("Upload", "Upload"),
     "reset": ("Reset", "I-reset"),
-    "feeding": ("Feeding", "Pagpakaon"),
-    "feeding_on": ("Feeding: ON", "Pagpakaon: ON"),
+    "feed_on_btn": ("Feed ON", "Pakaon ON"),
+    "feed_off_btn": ("Feed OFF", "Pakaon OFF"),
     "vibrate": ("Vibrate on Critical", "Mag Vibrate kon kritikal"),
     "sound": ("Alert Sound", "Tunog sang pahibalo"),
     "video_source": ("Video source (max 2GB)", "Video nga i-upload (asta sa 2GB)"),
@@ -414,7 +414,6 @@ TR = {
     "col_reason": ("Abnormal Category", "Klase sang Abnormal"),
     "col_fish_n": ("Fish", "Isda"),
     "rec_label": ("Recommended Action", "Girekomendar nga Buhaton"),
-    "sum_none": ("None (Normal swimming maintained)", "Wala (Nagpabilin nga normal)"),
     "dir_e": ("\u2192 Right", "\u2192 Kanan"),
     "dir_se": ("\u2198 Down-right", "\u2198 Idalom-kanan"),
     "dir_s": ("\u2193 Down", "\u2193 Idalom"),
@@ -430,8 +429,8 @@ TR = {
     "dir_still": ("\u2022 Stationary", "\u2022 Wala nagakilos"),
     "dir_varied": ("\u21c4 Varied", "\u21c4 Lain-lain"),
     "empty_upload": (
-        "Live Video — Click Upload below to load a recorded video, then press Start.",
-        "Live Video — Pindota ang Upload sa idalom para magbutang sang video, dayon Start."),
+        "Live Video — Tap Upload to load a recorded video, then press Start.",
+        "Live Video — Pindota ang Upload para magbutang sang video, dayon Start."),
     "frame_progress": ("Frame {pos} / {total}", "Frame {pos} / {total}"),
     "frame_progress_t": ("Frame {pos} / {total}  ·  {t}", "Frame {pos} / {total}  ·  {t}"),
     "model_missing": (
@@ -458,7 +457,6 @@ TR = {
     "col_bottom": ("Bottom (%)", "Idalom (%)"),
     "sub_active": ("Active vs inactive fish", "Aktibo kontra mahinay nga isda"),
     "sub_cohesion": ("School cohesion (%)", "Pagtipon sang grupo (%)"),
-    "sub_pattern": ("Swimming pattern distribution", "Pagpanghatag sang pattern"),
     "col_speed": ("Mean speed (BL/s)", "Average nga kadasig (BL/s)"),
     "col_align": ("Alignment", "Alinyar"),
     "col_cohesion": ("Cohesion (%)", "Pagtipon (%)"),
@@ -483,7 +481,6 @@ TR = {
     "al_none": ("No abnormal behavior alerts so far.", "Wala pa sing pahibalo sang abnormal nga paglangoy."),
     "al_video": ("Video", "Video"),
     "al_fish": ("Fish", "Isda"),
-    "al_logged": ("Logged", "Natala"),
     "al_filter": ("Filter severity", "I-filter suno sa kabug-at"),
     "ac_video_time": ("Video time", "Oras sa video"),
     "ac_severity": ("Severity", "Kabug-at"),
@@ -961,18 +958,21 @@ def on_start():
     ss.page = "Dashboard"
     ss.running = True
 
-def on_feed():
+def set_feed_mode(enable: bool):
     A = st.session_state.A
-    A.feed_mode = not A.feed_mode
+    if A.feed_mode == enable:
+        return
+    A.feed_mode = enable
     t_now = A.timeline[-1]["time_s"] if A.timeline else 0.0
-    if A.feed_mode:
+    if enable:
         A.feed_on_t = t_now
         v = [r["mean_speed_bls"] for r in A.timeline
              if t_now - r["time_s"] <= 10.0 and r["tracked"]]
         A.feed_base = sum(v) / len(v) if v else None
+        A.notes.append(make_note(t_now, "feed_on"))
     else:
         A.feed_on_t = None
-    A.notes.append(make_note(t_now, "feed_on" if A.feed_mode else "feed_off"))
+        A.notes.append(make_note(t_now, "feed_off"))
 
 def on_stop():
     st.session_state.running = False
@@ -1478,7 +1478,7 @@ def alert_fx(placeholder, cfg):
             components.html(html_str, height=1)
 
 # ----------------------------------------------------------------------------
-# Minimalist Styling (Wireframe-matched)
+# Minimalist Mobile-First Styling
 # ----------------------------------------------------------------------------
 _FALLBACK_LOGO = (
     "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
@@ -1518,14 +1518,14 @@ CSS = """
 header[data-testid="stHeader"] { background: transparent; }
 #MainMenu, footer { visibility: hidden; }
 [data-testid="stStatusWidget"], [data-testid="stAppDeployButton"], .stDeployButton { display: none !important; }
-.block-container { padding: 1.2rem clamp(1rem, 2.5vw, 2rem) 2.5rem; max-width: 1380px; }
+.block-container { padding: 1rem clamp(0.75rem, 2.5vw, 2rem) 2.5rem; max-width: 1380px; }
 
 /* Minimalist Sidebar */
 section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div {
   background: __SIDE__;
   border-right: 1px solid __BORDER__;
 }
-section[data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
+section[data-testid="stSidebar"] .block-container { padding-top: 1.1rem; }
 section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] { background: transparent; }
 section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] label,
 section[data-testid="stSidebar"] span, section[data-testid="stSidebar"] small {
@@ -1536,13 +1536,13 @@ section[data-testid="stSidebar"] span, section[data-testid="stSidebar"] small {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 4px 14px;
+  padding: 6px 4px 12px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.2);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 .sb-brand img {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 9px;
   object-fit: cover;
   flex: none;
@@ -1564,11 +1564,11 @@ section[data-testid="stSidebar"] [data-baseweb="select"] > div {
   background: rgba(255, 255, 255, 0.92);
   border-radius: 9px;
   border: 1px solid __BORDER__;
-  min-height: 36px;
+  min-height: 34px;
 }
 section[data-testid="stSidebar"] [data-baseweb="select"] * {
   color: #0f172a !important;
-  font-size: 0.8rem !important;
+  font-size: 0.78rem !important;
 }
 
 .sb-menu-lbl {
@@ -1577,7 +1577,7 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: __SIDE_MUTED__;
-  margin: 16px 0 8px 4px;
+  margin: 14px 0 6px 4px;
 }
 
 .st-key-nav button {
@@ -1585,7 +1585,7 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   border: none;
   background: transparent;
   border-radius: 9px;
-  min-height: 2.35rem;
+  min-height: 2.25rem;
   margin-bottom: 2px;
   box-shadow: none;
 }
@@ -1608,10 +1608,10 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 .dash-header h2 {
-  font-size: 1.15rem !important;
+  font-size: 1.1rem !important;
   font-weight: 650 !important;
   margin: 0 !important;
   padding: 0 !important;
@@ -1619,9 +1619,9 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   letter-spacing: -0.015em;
 }
 .status-tag {
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
-  padding: 4px 11px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: __CARD__;
   border: 1px solid __BORDER__;
@@ -1647,13 +1647,13 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   border: 1px dashed #334155;
   border-radius: var(--r);
   color: #94a3b8;
-  min-height: 300px;
+  min-height: 240px;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 2rem;
-  font-size: 0.9rem;
+  padding: 1.5rem;
+  font-size: 0.86rem;
 }
 [data-testid="stMain"] img {
   border-radius: var(--r);
@@ -1665,13 +1665,13 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   background: __CARD__;
   border: 1px solid __BORDER__;
   border-radius: 9px;
-  padding: 7px 14px;
-  margin: 8px 0 10px;
-  font-size: 0.78rem;
+  padding: 6px 12px;
+  margin: 6px 0 8px;
+  font-size: 0.76rem;
   color: __MUTED__;
   font-variant-numeric: tabular-nums;
 }
@@ -1680,31 +1680,71 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   font-weight: 600;
 }
 
-/* Action Buttons Bar (Feeding | Upload | Start | Stop) */
+/* Compact Side-by-Side Action Rows (Even on Mobile) */
+.st-key-ctrl_row_1 [data-testid="stHorizontalBlock"],
+.st-key-ctrl_row_2 [data-testid="stHorizontalBlock"] {
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  gap: 8px !important;
+}
+.st-key-ctrl_row_1 [data-testid="stColumn"],
+.st-key-ctrl_row_1 [data-testid="column"],
+.st-key-ctrl_row_2 [data-testid="stColumn"],
+.st-key-ctrl_row_2 [data-testid="column"] {
+  min-width: 0 !important;
+  flex: 1 1 0 !important;
+  width: auto !important;
+}
+
 [data-testid="stMain"] button,
 [data-testid="stMain"] [data-testid="stPopover"] > button {
   background: __CARD__;
   border: 1px solid __BORDER__;
   border-radius: 9px;
-  min-height: 2.45rem;
+  min-height: 2.3rem;
+  padding: 0 8px;
   box-shadow: none;
-  transition: all 0.15s ease;
+  transition: all 0.12s ease;
 }
 [data-testid="stMain"] button:hover {
   border-color: __ACCENT__;
 }
 [data-testid="stMain"] button p {
-  font-size: 0.83rem;
-  font-weight: 500;
+  font-size: 0.8rem;
+  font-weight: 550;
   color: __TEXT__;
+  white-space: nowrap;
 }
+[data-testid="stMain"] button:disabled {
+  opacity: 0.45;
+}
+
+/* Feed ON / OFF active styling */
+.st-key-btn_feed_on_active button {
+  background: __SOFT__ !important;
+  border-color: __ACCENT__ !important;
+}
+.st-key-btn_feed_on_active button p {
+  color: __ACCENT__ !important;
+  font-weight: 700 !important;
+}
+.st-key-btn_feed_off_active button {
+  background: #f1f5f9 !important;
+  border-color: #64748b !important;
+}
+.st-key-btn_feed_off_active button p {
+  color: #0f172a !important;
+  font-weight: 700 !important;
+}
+
+/* Start & Stop styling */
 .st-key-btn_start button {
   background: __ACCENT__ !important;
   border-color: __ACCENT__ !important;
 }
 .st-key-btn_start button p {
   color: #ffffff !important;
-  font-weight: 600;
+  font-weight: 600 !important;
 }
 .st-key-btn_stop button:not(:disabled) {
   border-color: #fecaca !important;
@@ -1712,58 +1752,50 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
 }
 .st-key-btn_stop button:not(:disabled) p {
   color: #dc2626 !important;
-  font-weight: 600;
-}
-.st-key-btn_feed_on button {
-  background: __SOFT__ !important;
-  border-color: __ACCENT__ !important;
-}
-.st-key-btn_feed_on button p {
-  color: __ACCENT__ !important;
-  font-weight: 600;
+  font-weight: 600 !important;
 }
 
-/* Minimalist KPI Grid (Fish | Active | Inactive | School Cohesion) */
+/* Minimalist KPI Grid */
 .m-grid4 {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 8px;
 }
 .m-grid3 {
   display: grid;
   grid-template-columns: 1fr 1fr 2fr;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 8px;
+  margin-top: 8px;
 }
 .m-card {
   background: __CARD__;
   border: 1px solid __BORDER__;
   border-radius: var(--r);
-  padding: 12px 14px;
+  padding: 10px 12px;
 }
 .m-card .k {
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: __MUTED__;
 }
 .m-card .v {
-  font-size: 1.45rem;
+  font-size: 1.35rem;
   font-weight: 650;
   color: __TEXT__;
-  margin-top: 4px;
+  margin-top: 3px;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
 }
 
-/* Live Alert Box beside FPS & Unique ID */
+/* Live Alert Box */
 .live-alert-box {
   background: __CARD__;
   border: 1px solid __BORDER__;
   border-radius: var(--r);
-  padding: 12px 14px;
+  padding: 10px 12px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1774,65 +1806,61 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   border-left: 4px solid #ef4444;
 }
 .live-alert-box .k {
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: __MUTED__;
 }
-.live-alert-box.active .k {
-  color: #dc2626;
-}
+.live-alert-box.active .k { color: #dc2626; }
 .live-alert-box .msg {
-  font-size: 0.88rem;
+  font-size: 0.84rem;
   font-weight: 600;
   color: __TEXT__;
-  margin-top: 4px;
+  margin-top: 3px;
 }
-.live-alert-box.active .msg {
-  color: #991b1b;
-}
+.live-alert-box.active .msg { color: #991b1b; }
 
-/* Minimalist Table (IDs | Pattern | Behavior | Speed | Status) */
+/* Minimalist Table */
 .m-panel {
   background: __CARD__;
   border: 1px solid __BORDER__;
   border-radius: var(--r);
-  padding: 14px 16px;
-  margin-top: 10px;
+  padding: 12px 14px;
+  margin-top: 8px;
 }
 .m-panel-title {
-  font-size: 0.74rem;
+  font-size: 0.7rem;
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.07em;
   color: __MUTED__;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .m-tbl-wrap {
-  max-height: 260px;
+  max-height: 240px;
   overflow: auto;
 }
 .m-tbl {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: 0.8rem;
 }
 .m-tbl th {
   text-align: left;
-  font-size: 0.7rem;
+  font-size: 0.66rem;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: __MUTED__;
-  padding: 8px 10px;
+  padding: 7px 8px;
   border-bottom: 1px solid __BORDER__;
   background: __CARD__;
   position: sticky;
   top: 0;
 }
 .m-tbl td {
-  padding: 9px 10px;
+  padding: 8px 8px;
   border-bottom: 1px solid __BORDER__;
   color: __TEXT__;
   font-variant-numeric: tabular-nums;
@@ -1845,22 +1873,22 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  margin-right: 7px;
+  margin-right: 6px;
 }
 .pill-ok {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
   background: #ecfdf5;
   color: #059669;
 }
 .pill-bad {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
   background: #fef2f2;
   color: #dc2626;
@@ -1868,12 +1896,12 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
 
 /* Overall Summary Box */
 .verdict-strip {
-  padding: 10px 14px;
+  padding: 9px 12px;
   border-radius: 9px;
   background: __SOFT__;
   border-left: 3px solid __ACCENT__;
-  margin-bottom: 10px;
-  font-size: 0.85rem;
+  margin-bottom: 8px;
+  font-size: 0.83rem;
 }
 .verdict-strip.warn {
   background: #fffbeb;
@@ -1884,16 +1912,16 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   border-left-color: #ef4444;
 }
 .verdict-strip b { color: __TEXT__; }
-.verdict-strip .sub { color: __MUTED__; font-size: 0.8rem; margin-top: 3px; }
+.verdict-strip .sub { color: __MUTED__; font-size: 0.78rem; margin-top: 2px; }
 
-/* Alert Cards on Alert Page */
+/* Alert Cards */
 .alertcard {
   background: __CARD__;
   border: 1px solid __BORDER__;
   border-left: 4px solid #f59e0b;
   border-radius: var(--r);
-  padding: 12px 16px;
-  margin-bottom: 10px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
 }
 .alertcard.Critical { border-left-color: #ef4444; }
 .sev {
@@ -1906,7 +1934,7 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
 .sev.Critical { background: #fee2e2; color: #b91c1c; }
 .sev.Warning { background: #fef3c7; color: #b45309; }
 
-@media (max-width: 820px) {
+@media (max-width: 720px) {
   .m-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .m-grid3 { grid-template-columns: 1fr; }
 }
@@ -1921,7 +1949,7 @@ def inject_css():
     st.markdown(css, unsafe_allow_html=True)
 
 # ----------------------------------------------------------------------------
-# Minimalist Sidebar (Matches Sketch: Logo + Title, Themes | Language, Menu)
+# Minimalist Sidebar
 # ----------------------------------------------------------------------------
 def sidebar():
     ss = st.session_state
@@ -1988,7 +2016,6 @@ def live_metrics_html(A: Analysis, info) -> str:
     fps_txt = f'{info["fps"]:.1f}' if info else "—"
     uid_n = len(A.tracks)
 
-    # Active abnormal alert check
     active_reasons = []
     if A.monitor:
         for kind, is_dev, _ in A.monitor:
@@ -2026,7 +2053,7 @@ def live_table_html(A: Analysis) -> str:
         return (
             f'<div class="m-panel">'
             f'<div class="m-panel-title">{T("col_ids")} &middot; {T("col_pattern")} &middot; {T("col_behavior")}</div>'
-            f'<div style="color:#64748b;font-size:0.84rem;">{T("no_tracks")}</div>'
+            f'<div style="color:#64748b;font-size:0.82rem;">{T("no_tracks")}</div>'
             f'</div>'
         )
 
@@ -2067,7 +2094,7 @@ def overall_summary_html(A: Analysis, partial: bool = False) -> str:
         return (
             f'<div class="m-panel">'
             f'<div class="m-panel-title">{title}</div>'
-            f'<div style="color:#64748b;font-size:0.84rem;">{T("sum_empty")}</div>'
+            f'<div style="color:#64748b;font-size:0.82rem;">{T("sum_empty")}</div>'
             f'</div>'
         )
 
@@ -2117,10 +2144,10 @@ def overall_summary_html(A: Analysis, partial: bool = False) -> str:
         f'<div class="sub">{summary_line}</div>'
         f'</div>'
         f'<div class="m-grid4">'
-        f'<div class="m-card"><div class="k">{T("sum_duration")}</div><div class="v" style="font-size:1.1rem;">{dur}</div></div>'
-        f'<div class="m-card"><div class="k">{T("sum_est_fish")}</div><div class="v" style="font-size:1.1rem;">{int(df["fish_count"].median())}</div></div>'
-        f'<div class="m-card"><div class="k">{T("k_avg_speed")}</div><div class="v" style="font-size:1.1rem;">{df["mean_speed_bls"].mean():.2f} BL/s</div></div>'
-        f'<div class="m-card"><div class="k">{T("sum_active_pct")}</div><div class="v" style="font-size:1.1rem;">{active_pct:.0f}%</div></div>'
+        f'<div class="m-card"><div class="k">{T("sum_duration")}</div><div class="v" style="font-size:1.05rem;">{dur}</div></div>'
+        f'<div class="m-card"><div class="k">{T("sum_est_fish")}</div><div class="v" style="font-size:1.05rem;">{int(df["fish_count"].median())}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_avg_speed")}</div><div class="v" style="font-size:1.05rem;">{df["mean_speed_bls"].mean():.2f} BL/s</div></div>'
+        f'<div class="m-card"><div class="k">{T("sum_active_pct")}</div><div class="v" style="font-size:1.05rem;">{active_pct:.0f}%</div></div>'
         f'</div>'
         f'{rec_table}'
         f'</div>'
@@ -2147,55 +2174,68 @@ def page_dashboard(cfg):
     ui_dt = st.empty()
     ui_dt.markdown(datetime_bar_html(A, info), unsafe_allow_html=True)
 
-    # 3. 4-Button Action Bar: Feeding | Upload | Start | Stop
-    b1, b2, b3, b4 = st.columns(4)
-    with b1:
-        st.button(
-            T("feeding_on" if A.feed_mode else "feeding"),
-            key="btn_feed_on" if A.feed_mode else "btn_feed",
-            icon=":material/restaurant:",
-            on_click=on_feed,
-            disabled=not ss.video_path,
-            **WIDE,
-        )
-    with b2:
-        with st.popover(T("upload"), icon=":material/upload:", **WIDE):
-            st.file_uploader(
-                T("video_source"),
-                type=VIDEO_TYPES,
-                key="uploader",
+    # 3. Compact Row 1: Feed ON | Feed OFF (2 buttons side-by-side)
+    with st.container(key="ctrl_row_1"):
+        f1, f2 = st.columns(2)
+        with f1:
+            st.button(
+                T("feed_on_btn"),
+                key="btn_feed_on_active" if A.feed_mode else "btn_feed_on",
+                icon=":material/restaurant:",
+                on_click=set_feed_mode,
+                args=(True,),
+                disabled=not ss.video_path or A.feed_mode,
+                **WIDE,
             )
-            if ss.video_path:
-                st.button(T("reset"), icon=":material/restart_alt:",
-                          on_click=on_reset, disabled=ss.running, **WIDE)
-    with b3:
-        st.button(
-            T("start"),
-            key="btn_start",
-            icon=":material/play_arrow:",
-            disabled=ss.running or not ss.video_path,
-            on_click=on_start,
-            **WIDE,
-        )
-    with b4:
-        st.button(
-            T("stop"),
-            key="btn_stop",
-            icon=":material/stop:",
-            disabled=not ss.running,
-            on_click=on_stop,
-            **WIDE,
-        )
+        with f2:
+            st.button(
+                T("feed_off_btn"),
+                key="btn_feed_off" if A.feed_mode else "btn_feed_off_active",
+                icon=":material/do_not_disturb_on:",
+                on_click=set_feed_mode,
+                args=(False,),
+                disabled=not ss.video_path or (not A.feed_mode),
+                **WIDE,
+            )
+
+    # 4. Compact Row 2: Upload | Start | Stop (side-by-side on mobile & desktop)
+    with st.container(key="ctrl_row_2"):
+        c_up, c_st, c_sp = st.columns(3)
+        with c_up:
+            with st.popover(T("upload"), icon=":material/upload:", **WIDE):
+                st.file_uploader(
+                    T("video_source"),
+                    type=VIDEO_TYPES,
+                    key="uploader",
+                )
+                if ss.video_path:
+                    st.button(T("reset"), icon=":material/restart_alt:",
+                              on_click=on_reset, disabled=ss.running, **WIDE)
+        with c_st:
+            st.button(
+                T("start"),
+                key="btn_start",
+                icon=":material/play_arrow:",
+                disabled=ss.running or not ss.video_path,
+                on_click=on_start,
+                **WIDE,
+            )
+        with c_sp:
+            st.button(
+                T("stop"),
+                key="btn_stop",
+                icon=":material/stop:",
+                disabled=not ss.running,
+                on_click=on_stop,
+                **WIDE,
+            )
 
     model_path = resolve_path(cfg["model_path"])
     if not os.path.isfile(model_path):
         st.warning(T("model_missing", path=cfg["model_path"]))
 
-    # 4. Metrics & Live Alert Area
     ui_metrics = st.empty()
-    # 5. Live Table (IDs | Pattern | Behavior | Speed | Status)
     ui_table = st.empty()
-    # 6. Overall Summary
     ui_summary = st.empty()
     ui_fx = st.empty()
 
@@ -2424,7 +2464,7 @@ def page_alert(cfg):
         f'<div class="m-card"><div class="k">{T("al_total")}</div><div class="v">{len(A.alerts)}</div></div>'
         f'<div class="m-card"><div class="k">{T("al_critical")}</div><div class="v">{n_c}</div></div>'
         f'<div class="m-card"><div class="k">{T("al_warning")}</div><div class="v">{n_w}</div></div>'
-        f'<div class="m-card"><div class="k">{T("al_last")}</div><div class="v" style="font-size:1.1rem;">{A.alerts[-1]["video_time"] if A.alerts else "—"}</div></div>'
+        f'<div class="m-card"><div class="k">{T("al_last")}</div><div class="v" style="font-size:1.05rem;">{A.alerts[-1]["video_time"] if A.alerts else "—"}</div></div>'
         '</div>',
         unsafe_allow_html=True,
     )
