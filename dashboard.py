@@ -1662,10 +1662,7 @@ def alert_fx(placeholder, cfg):
     if js:
         html_str = f"<script>/*{time.time()}*/{''.join(js)}</script>"
         with placeholder:
-            if hasattr(st, "iframe"):
-                st.iframe(html_str, height=0)
-            else:
-                components.html(html_str, height=0)
+            components.html(html_str, height=1)
 
 
 # ----------------------------------------------------------------------------
