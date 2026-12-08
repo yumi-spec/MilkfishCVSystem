@@ -2055,12 +2055,7 @@ def info_chips_html(info) -> str:
 
 
 def legend_html() -> str:
-    actions = ('<div class="legend">'
-               '<span><b>normal_swim:</b> Continue monitoring; no action needed</span>'
-               '<span><b>schooling:</b> Healthy schooling; maintain current conditions</span>'
-               '<span><b>feeding:</b> Feeding detected; ensure feed distribution is even</span>'
-               '</div>')
-    return actions + '<div class="legend">' + "".join(
+    return '<div class="legend">' + "".join(
         f'<span><i style="background:{BEH_HEX[b]}"></i>{beh(b)}</span>'
         for b in BEHAVIORS) + "</div>"
 
