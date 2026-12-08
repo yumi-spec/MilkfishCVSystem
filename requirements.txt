@@ -1,4 +1,5 @@
 --extra-index-url https://download.pytorch.org/whl/cpu
+setuptools<82
 torch
 torchvision
 ultralytics
