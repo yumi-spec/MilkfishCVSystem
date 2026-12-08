@@ -1,6 +1,6 @@
 """
-Intelligent Computer Vision System for Automated Monitoring and
-Behavioral Analysis of Milkfish (Bangus, Chanos chanos) - hatchery baseline
+Intelligent Computer Vision for Automated Monitoring and Behavioral Analysis
+(Chanos chanos) - hatchery baseline
 
 Pipeline (recorded video only, no live camera):
     OpenCV frame -> CLAHE -> YOLOv8 detection -> DeepSORT tracking
@@ -22,8 +22,8 @@ Put your trained YOLOv8 weights next to this file as  best.pt
 (or change the path in Settings).  Place config.toml inside a
 folder named  .streamlit  so the upload limit takes effect.
 
-LOGO: put logo.png / logo.jpg next to this file, or paste your old
-LOGO_B64 string back into the LOGO_B64 line below.
+LOGO: put logo.png in the same folder as this file (repo root, branch main).
+It is loaded by its location for the header, sidebar and browser tab.
 
 BASELINE NOTES
 * Speeds are in body lengths per second (BL/s).  The baseline document gives
@@ -37,6 +37,7 @@ BASELINE NOTES
 from __future__ import annotations
 
 import base64
+import io
 import math
 import os
 import shutil
@@ -58,25 +59,38 @@ warnings.filterwarnings("ignore", message=".*pkg_resources is deprecated.*",
                         category=UserWarning)
 
 # ----------------------------------------------------------------------------
+# Title and embedded logo (milkfish fingerlings, PNG as base64)
+# ----------------------------------------------------------------------------
+APP_TITLE = ("Intelligent Computer Vision for Automated Monitoring "
+             "and Behavioral Analysis")
+APP_SPECIES = "(Chanos chanos)"
+# Fallback if logo.png cannot be read from disk (public repo, branch main)
+LOGO_URL = "https://raw.githubusercontent.com/yumi-spec/milkfishcvsystem/main/logo.png"
+
+LOGO_B64 = ""   # not used: the logo is loaded from logo.png in the repo
+
+# ----------------------------------------------------------------------------
 # Page setup
 # ----------------------------------------------------------------------------
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-LOGO_FILE = os.path.join(BASE_DIR, "logo.png")   # header logo + browser-tab icon
+LOGO_FILE = os.path.join(BASE_DIR, "logo.png")   # optional external logo file
 
 
 def _page_icon():
-    """logo.png as the browser-tab icon; falls back to a built-in icon."""
-    if os.path.isfile(LOGO_FILE):
-        try:
-            from PIL import Image
+    """Embedded logo (or logo.png) as the browser-tab icon; built-in icon as fallback."""
+    try:
+        from PIL import Image
+        if os.path.isfile(LOGO_FILE):
             return Image.open(LOGO_FILE)
-        except Exception:
-            pass
+        if LOGO_B64:
+            return Image.open(io.BytesIO(base64.b64decode(LOGO_B64)))
+    except Exception:
+        pass
     return ":material/set_meal:"
 
 
 st.set_page_config(
-    page_title="Milkfish Vision Monitor",
+    page_title=f"{APP_TITLE} {APP_SPECIES}",
     page_icon=_page_icon(),
     layout="wide",
     initial_sidebar_state="auto",
@@ -160,8 +174,7 @@ VIDEO_TYPES = ["mp4", "mkv", "avi", "mov", "m4v", "wmv", "webm"]
 LANGS = ["English", "Hiligaynon"]
 
 TR = {
-    "app_subtitle": ("Behavioral analysis of Chanos chanos",
-                     "Pagtuon sang batasan sang bangus (Chanos chanos)"),
+    "app_subtitle": (APP_SPECIES, APP_SPECIES),
     "theme": ("Theme", "Tema"),
     "language": ("Language", "Pinulongan"),
     "navigation": ("Navigation", "Nabigasyon"),
@@ -1557,10 +1570,6 @@ def alert_fx(placeholder, cfg):
 # ----------------------------------------------------------------------------
 # Styling
 # ----------------------------------------------------------------------------
-# Paste your old logo string here if you want to keep it inside the file
-# (or just put logo.png next to this file).
-LOGO_B64 = ""
-
 _FALLBACK_LOGO = (
     "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
     "<rect width='64' height='64' rx='14' fill='%2314b8a6'/>"
@@ -1569,7 +1578,7 @@ _FALLBACK_LOGO = (
 
 
 def logo_uri(accent: str = "") -> str:
-    """Header logo: logo.png next to dashboard.py, else the embedded copy."""
+    """Header logo: the embedded copy first, else logo.png / logo.jpg beside the file."""
     for path, mime in ((LOGO_FILE, "image/png"),
                        (os.path.join(BASE_DIR, "logo.jpg"), "image/jpeg"),
                        (os.path.join(BASE_DIR, "logo.jpeg"), "image/jpeg")):
@@ -1579,9 +1588,7 @@ def logo_uri(accent: str = "") -> str:
                     return f"data:{mime};base64," + base64.b64encode(f.read()).decode()
             except OSError:
                 pass
-    if LOGO_B64:
-        return "data:image/png;base64," + LOGO_B64
-    return _FALLBACK_LOGO
+    return LOGO_URL or _FALLBACK_LOGO
 
 
 CSS = """
@@ -1619,11 +1626,14 @@ section[data-testid="stSidebar"] .sec{
   font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;
   color:__SIDE_MUTED__;margin:1.2rem 0 .35rem;font-weight:600;}
 section[data-testid="stSidebar"] .brand{
-  font-weight:600;font-size:.98rem;line-height:1.25;margin:.2rem 0 .9rem;color:__SIDE_TEXT__;
+  display:flex;align-items:flex-start;gap:10px;
+  font-weight:600;font-size:.84rem;line-height:1.3;margin:.2rem 0 .9rem;color:__SIDE_TEXT__;
   letter-spacing:-.005em;}
+section[data-testid="stSidebar"] .brand img{
+  width:38px;height:38px;border-radius:10px;flex:none;object-fit:cover;}
 section[data-testid="stSidebar"] .brand small{
-  display:block;font-weight:400;font-size:.72rem;color:__SIDE_MUTED__;margin-top:3px;
-  letter-spacing:0;}
+  display:block;font-weight:400;font-size:.74rem;font-style:italic;
+  color:__SIDE_MUTED__;margin-top:3px;letter-spacing:0;}
 
 /* minimalist sidebar buttons: ghost by default */
 section[data-testid="stSidebar"] button{
@@ -1655,11 +1665,12 @@ section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button{
 .topbar{display:flex;align-items:center;justify-content:space-between;
   gap:10px;margin-bottom:1rem;}
 .topbar .ttl{display:flex;align-items:center;gap:13px;min-width:0;}
-.topbar .logo{width:44px;height:44px;border-radius:12px;flex:none;display:block;
+.topbar .logo{width:52px;height:52px;border-radius:13px;flex:none;display:block;
   object-fit:cover;border:1px solid __BORDER__;}
-.topbar h1{font-size:1.3rem;margin:0;padding:0;color:__TEXT__;font-weight:600;
-  letter-spacing:-.015em;line-height:1.2;}
-.topbar .sub{color:__MUTED__;font-size:.82rem;margin-top:2px;}
+.topbar h1{font-size:1.05rem;margin:0;padding:0;color:__TEXT__;font-weight:600;
+  letter-spacing:-.01em;line-height:1.25;}
+.topbar .sub{color:__MUTED__;font-size:.82rem;margin-top:3px;}
+.topbar .sub i{font-style:italic;}
 .pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;
   background:__CARD__;border:1px solid __BORDER__;font-size:.78rem;color:__TEXT__;
   font-weight:600;white-space:nowrap;flex:none;}
@@ -1760,9 +1771,9 @@ section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button{
   .card{padding:10px 12px;}
   .card .v{font-size:1.18rem;}
   .card .v.sm{font-size:.9rem;}
-  .topbar .logo{width:36px;height:36px;border-radius:10px;}
+  .topbar .logo{width:40px;height:40px;border-radius:10px;}
   .topbar .ttl{gap:10px;}
-  .topbar h1{font-size:1.05rem;}
+  .topbar h1{font-size:.82rem;}
   .topbar .sub{font-size:.72rem;}
   .pill{padding:4px 10px;font-size:.72rem;}
   .chip{font-size:.72rem;padding:5px 9px;}
@@ -1791,9 +1802,10 @@ def section(label: str):
 def sidebar():
     ss = st.session_state
     with st.sidebar:
-        st.markdown('<div class="brand">Milkfish Vision Monitor'
-                    f'<small>{T("app_subtitle")}</small></div>',
-                    unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="brand"><img src="{logo_uri()}" alt="logo">'
+            f'<div>{APP_TITLE}<small>{T("app_subtitle")}</small></div></div>',
+            unsafe_allow_html=True)
         st.selectbox(T("theme"), list(THEMES), key="theme", label_visibility="collapsed")
         st.selectbox(T("language"), LANGS, key="lang", label_visibility="collapsed")
 
@@ -1835,8 +1847,9 @@ def header(title: str):
     st.markdown(
         f'<div class="topbar"><div class="ttl">'
         f'<img class="logo" src="{logo}" alt="Milkfish logo">'
-        f'<div><h1>Milkfish Vision Monitor</h1>'
-        f'<div class="sub">{T("nav_" + title)} &middot; {T("app_subtitle")}</div></div></div>'
+        f'<div><h1>{APP_TITLE}</h1>'
+        f'<div class="sub"><i>{T("app_subtitle")}</i> &middot; {T("nav_" + title)}</div>'
+        f'</div></div>'
         f'<div class="pill {cls}"><i></i>{status_label(status)}</div></div>',
         unsafe_allow_html=True)
 
