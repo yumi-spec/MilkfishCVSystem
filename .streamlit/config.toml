@@ -1,5 +1,5 @@
 [server]
-maxUploadSize = 300
+maxUploadSize = 500
 
 [client]
 toolbarMode = "minimal"
