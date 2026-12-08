@@ -215,7 +215,7 @@ TR = {
     "pat_converging": ("Converging", "Nagatipon sa isa ka lugar"),
     "pat_scattering": ("Scattering", "Ga lapta"),
     "pat_dispersed": ("Dispersed", "Nagaburulag"),
-    "pat_resting": ("Resting")", " Wala Gahulag "),
+    "pat_resting": ("Resting", "Wala Gahulag"),
     "pat_mixed": ("Mixed", "Halo-halo"),
     # hatchery alert states
     "at_gasp": ("Surface gasping", "Pagsinghap sa ibabaw"),
