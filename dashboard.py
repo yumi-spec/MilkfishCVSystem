@@ -1316,6 +1316,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     feeding_active = bool(A.feed_mode)
     feed_elapsed = (t_sec - A.feed_on_t) if (feeding_active and A.feed_on_t is not None) else 0.0
     grp_ref_spd = max(mean_spd, 1.0)
+    school_intact_group = (not enough) or (cohesion >= 0.35 and pol >= 0.35 and ratio < SCATTER_RATIO)
 
     for i, t in enumerate(act):
         hist = getattr(t, "hist", None)
@@ -1441,4 +1442,104 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 )
             )
             f_bc = bool(
-                not f_spiral and
+                not f_spiral and not f_gasp and not f_erratic and (
+                    (yn > BOTTOM_Y_MIN and (t.speed < 0.7 * grp_ref_spd or feed_elapsed >= 2.0))
+                    or (at_corner_or_edge and yn > FEED_ZONE_Y_MAX and feed_elapsed >= 2.0)
+                )
+            )
+            f_broken = bool(
+                not f_spiral and not f_gasp and not f_erratic and not f_bc and (
+                    isolated or (n >= SCHOOL_MIN_FISH and not is_school[i] and not school_intact_group)
+                )
+            )
+            f_weak = bool(
+                not f_spiral and not f_gasp and not f_erratic and not f_bc and not f_broken and (
+                    (t.speed < MIN_MOVE_BLS)
+                    or (feed_elapsed >= 2.5 and yn > FEED_ZONE_Y_MAX and t.speed < 0.65 * grp_ref_spd)
+                )
+            )
+
+            reason = (
+                R_F_SPIRAL if f_spiral else
+                R_F_GASP if f_gasp else
+                R_F_ERRATIC if f_erratic else
+                R_F_BC if f_bc else
+                R_F_BROKEN if f_broken else
+                R_F_WEAK if f_weak else ""
+            )
+            t.reason = reason
+
+            # Normal feeding movement: upright, no spiraling/gasping/erratic/bottom-corner/weak response,
+            # coordinated active movement with smooth rhythmic modulation
+            rhythmic_ok = (not ready) or (cv <= 0.65 and turn_rate <= 45.0)
+            if reason:
+                raw = UNUSUAL
+            elif rhythmic_ok and t.speed >= MIN_MOVE_BLS and aspect >= 0.65:
+                raw = FEED
+            else:
+                raw = UNSURE
+        else:
+            # ----------------------------------------------------------------
+            # Branch 2: Feeding Mode is OFF -> General Swimming Movement Rule
+            # ----------------------------------------------------------------
+            reason = (
+                R_GASP if surface_gasp else
+                R_SPIRAL if spiraling else
+                R_ERRATIC if frantic_burst else
+                R_WEAK if weak else
+                R_CORNER if cornering else
+                R_BREAK if isolated else
+                R_JERKY if jerky else ""
+            )
+            t.reason = reason
+
+            smooth_and_strong = (not ready or (cv <= 0.45 and turn_rate <= 30.0)) and (t.speed >= MIN_MOVE_BLS)
+            if reason:
+                raw = UNUSUAL
+            elif is_school[i] and smooth_and_strong:
+                raw = SCHOOL
+            elif smooth_and_strong:
+                raw = NORMAL
+            else:
+                raw = UNSURE
+
+        t.raw_labels.append(raw)
+        t.label = raw
+        t.counts[raw] += 1
+        t.dir_counts[DIR_KEYS[compass_idx(t.heading)] if t.heading is not None
+                     else "dir_still"] += 1
+        if reason:
+            t.reason_counts[reason] += 1
+        A.behavior_counts[raw] += 1
+        counts[raw] += 1
+
+    feeding_now = feeding_active and (counts[FEED] > 0)
+    n_unusual = counts[UNUSUAL]
+    dominant = counts.most_common(1)[0][0] if counts else "-"
+    A.peak = max(A.peak, n_det)
+    A.n_proc += 1
+
+    # Group State: Any deviation -> ABNORMAL; else Feeding (when ON) / Cohesive Schooling / Normal
+    if n_unusual > 0:
+        gstate = UNUSUAL
+    elif feeding_now:
+        gstate = FEED
+    elif n and float(is_school.mean()) >= 0.5:
+        gstate = SCHOOL
+    else:
+        gstate = NORMAL
+
+    # Feeding episode notes
+    if feeding_now:
+        if A.feed_ep is None:
+            A.feed_ep = [t_sec, t_sec, False]
+        A.feed_ep[1] = t_sec
+        A.feed_seen = True
+        if not A.feed_ep[2] and A.feed_ep[1] - A.feed_ep[0] >= 3.0:
+            A.feed_ep[2] = True
+            A.notes.append(make_note(A.feed_ep[0], "note_feed_start"))
+    elif A.feed_ep is not None and t_sec - A.feed_ep[1] >= 10.0:
+        if A.feed_ep[2]:
+            A.feed_episodes.append((A.feed_ep[0], A.feed_ep[1]))
+            A.notes.append(make_note(A.feed_ep[1], "note_feed_end",
+                                     d=f"{A.feed_ep[1] - A.feed_ep[0]:.0f}
