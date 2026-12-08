@@ -1,34 +1,7 @@
 """
 Intelligent Computer Vision for Automated Monitoring and Behavioral Analysis
 (Chanos chanos) - Swimming Behavior Monitoring System
-Pipeline (recorded video only):
-    OpenCV frame -> CLAHE -> YOLOv8 detection -> DeepSORT tracking
-    -> swimming movement evaluation (general rule when feeding is OFF;
-       feeding baseline when feeding is ON)
-    -> behavior states:
-         NORMAL SWIMMING:
-           - Schooling (Cohesive Schooling)
-           - Feeding-related Activity (Normal Feeding Movement)
-           - Normal Swimming (Smooth, Upright, Strong, Controlled)
-         ABNORMAL SWIMMING:
-           General mode:
-             1. Erratic or Frantic Movement
-             2. Spiraling or Spinning
-             3. Weak or Slow Swimming
-             4. Surface-Gasping
-             5. Breaking Away From the School
-             6. Cornering or Clustering
-             7. Jerky or Uneven Movement
-           Feeding mode (when feeding is ON):
-             1. Weak or Slow Response to Feed
-             2. Scattered or Broken Schooling
-             3. Erratic or Panicked Swimming
-             4. Surface-Gasping Instead of Feeding
-             5. Staying at Bottom or Corners During Feeding
-             6. Tilting, Spiraling, or Loss of Orientation
-    -> recommended hatchery actions shown on the UI.
-Run from the project folder:
-    streamlit run dashboard.py
+Minimalist UI Layout
 """
 from __future__ import annotations
 import base64
@@ -66,7 +39,6 @@ LOGO_B64 = ""
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 LOGO_FILE = os.path.join(BASE_DIR, "logo.png")
 
-
 def _page_icon():
     try:
         from PIL import Image
@@ -78,12 +50,11 @@ def _page_icon():
         pass
     return ":material/set_meal:"
 
-
 st.set_page_config(
     page_title=f"{APP_TITLE} {APP_SPECIES}",
     page_icon=_page_icon(),
     layout="wide",
-    initial_sidebar_state="auto",
+    initial_sidebar_state="expanded",
 )
 
 try:
@@ -172,18 +143,14 @@ SHORT_REASON = {
 
 CONTRACT_RATIO = 0.92
 SCATTER_RATIO = 1.5
-
 PATTERNS = ["Parallel", "Circular", "Converging", "Scattering",
             "Dispersed", "Resting", "Mixed"]
 PAT_KEY = {p: "pat_" + p.lower() for p in PATTERNS}
-
 ARROWS = ["\u2192", "\u2198", "\u2193", "\u2199", "\u2190", "\u2196", "\u2191", "\u2197"]
 DIR_KEYS = ["dir_e", "dir_se", "dir_s", "dir_sw", "dir_w", "dir_nw", "dir_n", "dir_ne"]
 
-
 def compass_idx(angle_deg: float) -> int:
     return int(round(angle_deg / 45.0)) % 8
-
 
 BEH_BGR = {
     NORMAL: (166, 184, 20),
@@ -194,11 +161,12 @@ BEH_BGR = {
 }
 BEH_HEX = {
     NORMAL: "#14b8a6",
-    SCHOOL: "#50c878",
-    FEED: "#28aae6",
-    UNUSUAL: "#eb3c3c",
-    UNSURE: "#969696",
+    SCHOOL: "#10b981",
+    FEED: "#0ea5e9",
+    UNUSUAL: "#ef4444",
+    UNSURE: "#94a3b8",
 }
+
 NAV = [
     ("Dashboard", ":material/dashboard:"),
     ("Analytics", ":material/monitoring:"),
@@ -213,22 +181,23 @@ VIDEO_TYPES = ["mp4", "mkv", "avi", "mov", "m4v", "wmv", "webm"]
 LANGS = ["English", "Hiligaynon"]
 TR = {
     "app_subtitle": (APP_SPECIES, APP_SPECIES),
-    "theme": ("Theme", "Tema"),
-    "language": ("Language", "Lengwahe"),
-    "navigation": ("Navigation", "Nabigasyon"),
+    "theme": ("Themes", "Tema"),
+    "language": ("English", "Hiligaynon"),
+    "navigation": ("Menu", "Menu"),
     "nav_Dashboard": ("Dashboard", "Dashboard"),
     "nav_Analytics": ("Analytics", "Analitika"),
     "nav_Alert": ("Alert", "Patimaan"),
     "nav_Settings": ("Settings", "Setting"),
-    "monitoring": ("Monitoring", "Monitor"),
-    "start": ("Start", "Umpisahan"),
-    "stop": ("Stop", "Pundo"),
-    "reset": ("Reset analysis", "I-reset ang analisis"),
-    "critical_alerts": ("Critical alerts", "Kritikal nga patimaan"),
+    "start": ("Start", "Start"),
+    "stop": ("Stop", "Stop"),
+    "upload": ("Upload", "Upload"),
+    "reset": ("Reset", "I-reset"),
+    "feeding": ("Feeding", "Pagpakaon"),
+    "feeding_on": ("Feeding: ON", "Pagpakaon: ON"),
     "vibrate": ("Vibrate on Critical", "Mag Vibrate kon kritikal"),
     "sound": ("Alert Sound", "Tunog sang pahibalo"),
     "video_source": ("Video source (max 2GB)", "Video nga i-upload (asta sa 2GB)"),
-    "spinner_prep": ("Preparing video...", "ginapreparar"),
+    "spinner_prep": ("Preparing video...", "Ginapreparar..."),
     # status
     "st_No video": ("No video", "Wala sing video"),
     "st_Ready": ("Ready", "Handa"),
@@ -238,56 +207,46 @@ TR = {
     # behaviors
     "beh_normal": ("Normal Swimming", "Normal nga Paglangoy"),
     "beh_school": ("Cohesive Schooling", "Pagtililipon sa Paglangoy"),
-    "beh_feed": ("Feeding-related Activity", "Pagkaon"),
-    "beh_unusual": ("Abnormal Swimming Behavior", "Indi Kinaandan nga Paglangoy"),
-    "beh_unsure": ("Evaluating Movement", "Gina-usisa ang Paglangoy"),
-    "bdg_normal": ("SMOOTH · UPRIGHT · STRONG", "MATALUNSAY · TADLONG · MABASKOG"),
-    "bdg_school": ("COHESIVE SCHOOLING", "NAGatililipon NGA GRUPO"),
-    "bdg_feed": ("FEEDING MODE · NORMAL FEEDING", "NAGAPAKAON · NORMAL NGA PAGKAON"),
-    "bdg_unusual": ("ABNORMAL DEVIATION", "MAY DEVIATION SA PAGLANGOY"),
-    "bdg_unsure": ("OBSERVING", "GINA-OBSERBAHAN"),
+    "beh_feed": ("Feeding Activity", "Pagkaon"),
+    "beh_unusual": ("Abnormal Swimming", "Indi Kinaandan nga Paglangoy"),
+    "beh_unsure": ("Observing", "Gina-usisa"),
     # swimming patterns
-    "pat_parallel": ("Parallel (same direction)", "Pareho nga direksyon"),
-    "pat_circular": ("Circular", "Nagalibot ang paglangoy"),
-    "pat_converging": ("Converging", "Nagatipon sa isa ka lugar"),
+    "pat_parallel": ("Parallel", "Pareho nga direksyon"),
+    "pat_circular": ("Circular", "Nagalibot"),
+    "pat_converging": ("Converging", "Nagatipon"),
     "pat_scattering": ("Scattering", "Galapta"),
     "pat_dispersed": ("Dispersed", "Nagaburulag"),
     "pat_resting": ("Resting", "Wala Gahulag"),
     "pat_mixed": ("Mixed", "Halo-halo"),
-
     # General Abnormal Swimming States
-    "at_erratic": ("Erratic or Frantic Movement", "Makulba kag Paspas nga Paglangoy"),
-    "at_spiral": ("Spiraling or Spinning", "Nagalibot ukon Nagapanguliling"),
-    "at_weak": ("Weak or Slow Swimming", "Mahinay ukon Maluya nga Paglangoy"),
-    "at_gasp": ("Surface-Gasping", "Pagsinghap sa Ibabaw sang Tubig"),
-    "at_break": ("Breaking Away From the School", "Pagbulag sa Grupo"),
-    "at_corner": ("Cornering or Clustering", "Pagtipon sa Kilid ukon Pamusod"),
-    "at_jerky": ("Jerky or Uneven Movement", "Pautod-utod ukon Indi Matalunsay nga Paglangoy"),
-
+    "at_erratic": ("Erratic / Frantic", "Makulba kag Paspas"),
+    "at_spiral": ("Spiraling / Spinning", "Nagalibot / Nagapanguliling"),
+    "at_weak": ("Weak / Slow", "Mahinay / Maluya"),
+    "at_gasp": ("Surface-Gasping", "Pagsinghap sa Ibabaw"),
+    "at_break": ("Breaking Away", "Pagbulag sa Grupo"),
+    "at_corner": ("Cornering / Clustering", "Pagtipon sa Pamusod"),
+    "at_jerky": ("Jerky / Uneven", "Pautod-utod nga Paglangoy"),
     # Feeding Mode Abnormal States
-    "at_f_weak": ("Feeding: Weak or Slow Response to Feed", "Pagpakaon: Mahinay ukon Maluya nga Sabat sa Pagkaon"),
-    "at_f_broken": ("Feeding: Scattered or Broken Schooling", "Pagpakaon: Nagaburulag ukon Naguba ang Grupo"),
-    "at_f_erratic": ("Feeding: Erratic or Panicked Swimming", "Pagpakaon: Makulba ukon Nagapanic nga Paglangoy"),
-    "at_f_gasp": ("Feeding: Surface-Gasping Instead of Feeding", "Pagpakaon: Nagasinghap sa Ibabaw Imbes Magkaon"),
-    "at_f_bc": ("Feeding: Staying at Bottom or Corners During Feeding", "Pagpakaon: Nagapabilin sa Idalom ukon Pamusod"),
-    "at_f_spiral": ("Feeding: Tilting, Spiraling, or Loss of Orientation", "Pagpakaon: Nagatakilid, Nagalibot, ukon Nadula ang Postura"),
-
+    "at_f_weak": ("Slow Feed Response", "Mahinay nga Sabat sa Pagkaon"),
+    "at_f_broken": ("Broken Feed School", "Naguba ang Grupo sa Pagkaon"),
+    "at_f_erratic": ("Panicked Feeding", "Makulba Samtang Nagapakaon"),
+    "at_f_gasp": ("Gasping Instead of Feeding", "Nagasinghap Imbes Magkaon"),
+    "at_f_bc": ("Bottom / Corner During Feed", "Ara sa Idalom / Pamusod"),
+    "at_f_spiral": ("Tilting / Spiraling in Feed", "Nagatakilid / Nagalibot"),
     # Alert Titles
-    "ttl_erratic": ("🚨 Erratic or Frantic Movement", "🚨 Makulba kag Paspas nga Paglangoy"),
-    "ttl_spiral": ("🚨 Spiraling or Spinning Detected", "🚨 Nakita ang Pagpanguliling / Paglibot"),
-    "ttl_weak": ("⚠️ Weak or Slow Swimming", "⚠️ Mahinay ukon Maluya nga Paglangoy"),
-    "ttl_gasp": ("🚨 Surface-Gasping / Low Oxygen Indicator", "🚨 Pagsinghap sa Ibabaw / Posible nga Kulang sang Oxygen"),
-    "ttl_break": ("⚠️ Breaking Away From the School", "⚠️ May Isda nga Nagbulag sa Grupo"),
-    "ttl_corner": ("⚠️ Cornering or Clustering", "⚠️ Nagatipon ang Isda sa Pamusod ukon Kilid"),
-    "ttl_jerky": ("⚠️ Jerky or Uneven Movement", "⚠️ Pautod-utod ukon Kalit nga Pagbag-o sang Direksyon"),
-
-    "ttl_f_weak": ("⚠️ Weak or Slow Response to Feed", "⚠️ Mahinay nga Sabat sa Pagkaon"),
-    "ttl_f_broken": ("⚠️ Scattered or Broken Schooling While Feeding", "⚠️ Nagaburulag nga Grupo Samtang Nagapakaon"),
-    "ttl_f_erratic": ("🚨 Erratic or Panicked Swimming During Feeding", "🚨 Makulba nga Paglangoy Samtang Nagapakaon"),
-    "ttl_f_gasp": ("🚨 Surface-Gasping Instead of Feeding", "🚨 Nagasinghap sa Ibabaw Imbes Magkaon"),
-    "ttl_f_bc": ("⚠️ Staying at Bottom or Corners During Feeding", "⚠️ Nagapabilin sa Idalom ukon Pamusod Samtang Nagapakaon"),
-    "ttl_f_spiral": ("🚨 Tilting, Spiraling, or Loss of Orientation During Feeding", "🚨 Nagatakilid ukon Nagalibot Samtang Nagapakaon"),
-
+    "ttl_erratic": ("Erratic or Frantic Movement", "Makulba kag Paspas nga Paglangoy"),
+    "ttl_spiral": ("Spiraling or Spinning Detected", "Nakita ang Pagpanguliling / Paglibot"),
+    "ttl_weak": ("Weak or Slow Swimming", "Mahinay ukon Maluya nga Paglangoy"),
+    "ttl_gasp": ("Surface-Gasping / Low Oxygen", "Pagsinghap sa Ibabaw / Kulang Oxygen"),
+    "ttl_break": ("Breaking Away From School", "May Isda nga Nagbulag sa Grupo"),
+    "ttl_corner": ("Cornering or Clustering", "Nagatipon ang Isda sa Pamusod"),
+    "ttl_jerky": ("Jerky or Uneven Movement", "Pautod-utod nga Paglangoy"),
+    "ttl_f_weak": ("Weak or Slow Response to Feed", "Mahinay nga Sabat sa Pagkaon"),
+    "ttl_f_broken": ("Scattered Schooling While Feeding", "Nagaburulag nga Grupo"),
+    "ttl_f_erratic": ("Panicked Swimming During Feeding", "Makulba nga Paglangoy"),
+    "ttl_f_gasp": ("Surface-Gasping Instead of Feeding", "Nagasinghap Imbes Magkaon"),
+    "ttl_f_bc": ("Staying at Bottom or Corners", "Nagapabilin sa Idalom ukon Pamusod"),
+    "ttl_f_spiral": ("Tilting or Spiraling During Feeding", "Nagatakilid ukon Nagalibot"),
     # Alert Messages
     "msg_erratic": ("Sudden darting, rapid bursts of movement, and disorganized swimming patterns detected.",
                     "Nakita ang kalit nga pagdalagan, paspas nga paghulag, kag indi organisado nga paglangoy."),
@@ -296,14 +255,13 @@ TR = {
     "msg_weak": ("Fish are drifting or sinking with tired, sluggish movement and difficulty maintaining position.",
                  "Ang isda nagalutaw ukon nagatunod nga maluya kag mabudlay magpabilin sa posisyon."),
     "msg_gasp": ("Fish stay near the water surface repeatedly gasping for air (indicates low dissolved oxygen).",
-                 "Nagapabilin ang isda sa ibabaw sang tubig kag nagasinghap sang hangin (posible nga manubo ang oxygen)."),
+                 "Nagapabilin ang isda sa ibabaw sang tubig kag nagasinghap sang hangin (manubo ang oxygen)."),
     "msg_break": ("Individual fish are swimming alone away from the cohesive school (early sign of stress or sickness).",
-                  "May mga isda nga nagalangoy nga isahanon palayo sa grupo (una nga senyales sang stress ukon balatian)."),
+                  "May mga isda nga nagalangoy nga isahanon palayo sa grupo (senyales sang stress ukon balatian)."),
     "msg_corner": ("Fish are gathering at tank corners, edges, or surface due to discomfort or poor water flow.",
-                   "Nagatipon ang isda sa mga pamusod, kilid, ukon ibabaw tungod sa indi komportable ukon malain nga ilig sang tubig."),
+                   "Nagatipon ang isda sa mga pamusod, kilid, ukon ibabaw tungod sa malain nga ilig sang tubig."),
     "msg_jerky": ("Stop-and-go swimming with sudden direction changes lacking smooth continuous glide.",
                   "Pautod-utod nga paglangoy kag kalit nga pagliko nga wala sing matalunsay nga pag-uswag."),
-
     "msg_f_weak": ("Fish show slow or delayed response to feed instead of rising briskly toward the surface.",
                    "Mahinay ukon na-delay ang sabat sang isda sa pagkaon imbes nga magsaka gilayon sa ibabaw."),
     "msg_f_broken": ("School becomes loose or fragmented during feeding instead of staying in a tight, coordinated group.",
@@ -316,7 +274,6 @@ TR = {
                    "Nagapabilin sa idalom ukon pamusod/kilid ang isda imbes nga magkadto sa ginapakaunan."),
     "msg_f_spiral": ("Tilting, spiraling, or loss of upright body orientation observed during feeding.",
                      "May pagtakilid, paglibot, ukon pagkadula sang tadlong nga postura samtang nagapakaon."),
-
     # Recommended Actions
     "rec_erratic": (
         "Eliminate sudden shadows, pump vibrations, or loud noises around the tank.|"
@@ -367,7 +324,6 @@ TR = {
         "Susiha kon may iritasyon sa tubig (ammonia, pagbag-o sang pH ukon temperatura).|"
         "Buhini ang mga kagamo sa panan-awan kag makina malapit sa tangke.|"
         "Padayon nga obserbahi tubtob magbalik ang matalunsay nga paglangoy."),
-
     "rec_f_weak": (
         "Check dissolved oxygen (milkfish reduce/stop feeding near ~1.5 ppm DO) and water temperature.|"
         "Reduce feed ration temporarily so excess feed does not foul the water.|"
@@ -410,157 +366,114 @@ TR = {
         "Ipundo ang pagpakaon kag susiha dayon ang tubig kon may makahililo ukon grabe nga stress.|"
         "Ibulag ang isda nga nagatakilid ukon nagapanguliling.|"
         "Bantayi kon may neurological signs ukon balatian."),
-
     "rec_irregular": (
         "Keep observing swimming posture and confirm with water-quality checks.",
         "Padayon nga obserbahi ang postura sang paglangoy kag susiha ang kalidad sang tubig."),
     "sum_rec_note": (
         "Behavioral classification uses the general swimming rule when feeding is OFF and the feeding baseline when feeding is ON. Confirm alerts with water-quality checks.",
         "Ang klasipikasyon nagagamit sang general rule kon OFF ang pagpakaon kag feeding baseline kon ON ang pagpakaon. Ikumpirma sa pagsukod sang tubig."),
-
     # status log
-    "k_notes": ("Status log", "Talaan sang kahimtangan"),
-    "no_notes": ("No events yet", "Wala pa sing hitabo"),
+    "feed_on": ("Feeding mode ON", "Ginsugdan ang pagpakaon"),
+    "feed_off": ("Feeding mode OFF", "Natapos ang pagpakaon"),
     "note_feed_start": ("Feeding activity observed.", "Nakita ang pagkaon sang isda."),
-    "note_feed_end": ("Feeding finished. Duration: {d}.", "Natapos ang pagkaon. Kalawigon: {d}."),
-    "note_satiation": ("✅ Cohesive normal schooling resumed.", "✅ Nagbalik ang normal kag matalunsay nga pagtililipon."),
-    "feed_btn": ("Feeding: tap when feed is given", "Pagpakaon: pindota kon magpakaon"),
-    "feed_stop": ("Feeding mode ON: tap to end", "Nagapakaon: pindota kon tapos na"),
-    "feed_on": ("Feeding mode ON (feeding baseline active).", "Ginsugdan ang pagpakaon (aktibo ang feeding baseline)."),
-    "feed_off": ("Feeding mode OFF (general swimming baseline active).", "Natapos ang pagpakaon (aktibo ang general baseline)."),
-
-    # behavior checklist monitor
-    "k_monitor": ("Swimming behavior checklist", "Listahan sang Batasan sa Paglangoy"),
-    "mon_state": ("Behavior Check", "Pag-usisa sang Paglangoy"),
-    "mon_live": ("Observation", "Obserbasyon"),
-    "mon_status": ("Result", "Resulta"),
-    "mon_ok": ("Normal", "Normal"),
-    "mon_alert": ("ABNORMAL", "ABNORMAL"),
-    "mon_count": ("{n} fish affected", "{n} ka isda ang apektado"),
-    "mon_clear": ("Smooth & steady", "Matalunsay kag maayo"),
-
-    # dashboard cards
-    "k_fish_detected": ("Fish detected", "Isda nga nakita"),
-    "k_pending": ("awaiting ID", "ginahulat ang ID"),
-    "k_est_fish": ("Estimated fish in tank", "Estimado nga ihap sang isda"),
-    "k_unique_ids": ("Unique IDs", "Lain-lain nga mga ID"),
-    "k_avg_speed": ("Avg swimming speed", "Average nga kadasig"),
-    "k_dominant": ("Dominant behavior", "Pinakamadamo nga batasan"),
-    "k_state": ("Overall swimming state", "Kabilugan nga Kahimtangan"),
-    "k_active": ("Active fish", "Aktibo nga isda"),
-    "k_inactive": ("Inactive / slow fish", "Mahinay / wala nagakilos"),
-    "k_cohesion": ("School cohesion", "Pagtipon sang grupo"),
-    "k_pattern": ("Swimming pattern", "Pattern sang paglangoy"),
-    "k_direction": ("Direction", "Direksyon"),
-    "col_id": ("ID", "ID"),
-    "col_spd": ("Speed (BL/s)", "Kadasig (BL/s)"),
-    "col_behavior": ("Behavior", "Batasan"),
+    "note_feed_end": ("Feeding finished ({d}).", "Natapos ang pagkaon ({d})."),
+    "note_satiation": ("Normal schooling resumed.", "Nagbalik ang normal nga pagtililipon."),
+    # minimalist dashboard labels matching sketch
+    "k_fish": ("Fish", "Isda"),
+    "k_active": ("Active", "Aktibo"),
+    "k_inactive": ("Inactive", "Mahinay"),
+    "k_cohesion": ("School Cohesion", "Pagtipon"),
+    "k_fps": ("FPS", "FPS"),
+    "k_unique_id": ("Unique ID", "Unique ID"),
+    "k_live_alert": ("Live Alert", "Live Alert"),
+    "alert_clear": ("No active alerts — Normal swimming", "Wala sing alert — Normal ang paglangoy"),
+    "col_ids": ("IDs", "IDs"),
     "col_pattern": ("Pattern", "Pattern"),
-    "col_type": ("Behavior Deviation", "Klase sang Deviation"),
-    "col_count": ("Alerts", "Ihap"),
-    "col_reason": ("Observed abnormal behavior", "Natalupangdan nga abnormal nga paglangoy"),
-    "col_fish_n": ("Fish", "Isda"),
-    "col_ids": ("IDs", "Mga ID"),
-    "sum_title": ("Overall observation result", "Kabilugan nga resulta sang obserbasyon"),
-    "sum_partial": ("partial: analysis stopped before the end of the video",
-                    "bahin lang: nahunong ang analisis antes matapos ang video"),
-    "sum_est_fish": ("Estimated fish in tank", "Estimado nga ihap sang isda"),
-    "sum_events": ("Abnormal events", "Abnormal nga hitabo"),
-    "sum_v_ok": ("NORMAL: Swimming is smooth, upright, strong, and schooling.",
-                 "NORMAL: Matalunsay, tadlong, mabaskog, kag nagatililipon ang paglangoy."),
+    "col_behavior": ("Behavior", "Batasan"),
+    "col_spd": ("Speed", "Kadasig"),
+    "col_status": ("Status", "Kahimtangan"),
+    "no_tracks": ("Upload a video and press Start to begin tracking.",
+                  "Mag-upload sang video kag pindota ang Start."),
+    "sum_title": ("Overall Summary", "Overall Summary"),
+    "sum_partial": ("Partial", "Bahin lang"),
+    "sum_empty": ("Summary will appear once video analysis starts.",
+                  "Magagwa ang summary kon magsugod na ang analisis."),
+    "sum_v_ok": ("NORMAL: Smooth, upright, strong, and cohesive schooling.",
+                 "NORMAL: Matalunsay, tadlong, mabaskog, kag nagatililipon."),
     "sum_v_watch": ("DEVIATION OBSERVED: Mild abnormal swimming behavior detected.",
                     "MAY DEVIATION: May nakita nga indi kinaandan nga paglangoy."),
     "sum_v_attn": ("ABNORMAL: Significant deviation from healthy swimming detected.",
                    "ABNORMAL: May daku nga deviation halin sa maayo nga paglangoy."),
     "sum_text": (
-        "Over {dur} of video, the group predominantly showed {beh} ({pct}%), with a {pat} pattern. {alerts} alert(s) were logged.",
-        "Sa sulod sang {dur} nga video, ang grupo kadaklan nagpakita sang {beh} ({pct}%), kag ang pattern amo ang {pat}. May {alerts} ka pahibalo nga natala."),
-    "sum_duration": ("Duration analysed", "Oras nga na-analisa"),
-    "sum_active_pct": ("Active swimming", "Aktibo nga paglangoy"),
-    "sum_alert_types": ("Abnormal behaviors by category", "Abnormal nga paglangoy suno sa klase"),
-    "sum_reasons": ("Observed abnormal behavior log", "Natalupangdan nga abnormal nga batasan"),
-    "sum_none": ("None (Normal swimming maintained)", "Wala (Nagpabilin nga normal ang paglangoy)"),
-    "rec_label": ("Recommended action", "Girekomendar nga buhaton"),
-    "k_unusual_log": ("Abnormal swimming behavior log", "Talaan sang abnormal nga paglangoy"),
-    "no_unusual": ("None observed — swimming is smooth, upright, strong, and schooling",
-                   "Wala natalupangdan — matalunsay, tadlong, mabaskog, kag nagatililipon"),
-    "ev_events": ("events", "ka hitabo"),
-    "ev_ongoing": ("ongoing", "nagapadayon"),
-    "ev_ended": ("ended", "natapos"),
-    "ev_status": ("Status", "Kahimtangan"),
-    "dir_e": ("\u2192 Right", "\u2192 Pakadto sa kanan"),
+        "Duration: {dur} · Dominant: {beh} ({pct}%) · Pattern: {pat} · Alerts: {alerts}",
+        "Kalawigon: {dur} · Pinakamadamo: {beh} ({pct}%) · Pattern: {pat} · Pahibalo: {alerts}"),
+    "sum_duration": ("Duration", "Oras"),
+    "sum_est_fish": ("Est. Fish", "Estimado nga Isda"),
+    "k_avg_speed": ("Avg Speed", "Average Kadasig"),
+    "sum_active_pct": ("Active Rate", "Aktibo (%)"),
+    "col_reason": ("Abnormal Category", "Klase sang Abnormal"),
+    "col_fish_n": ("Fish", "Isda"),
+    "rec_label": ("Recommended Action", "Girekomendar nga Buhaton"),
+    "sum_none": ("None (Normal swimming maintained)", "Wala (Nagpabilin nga normal)"),
+    "dir_e": ("\u2192 Right", "\u2192 Kanan"),
     "dir_se": ("\u2198 Down-right", "\u2198 Idalom-kanan"),
-    "dir_s": ("\u2193 Down", "\u2193 Pakadto sa idalom"),
+    "dir_s": ("\u2193 Down", "\u2193 Idalom"),
     "dir_sw": ("\u2199 Down-left", "\u2199 Idalom-wala"),
-    "dir_w": ("\u2190 Left", "\u2190 Pakadto sa wala"),
+    "dir_w": ("\u2190 Left", "\u2190 Wala"),
     "dir_nw": ("\u2196 Up-left", "\u2196 Ibabaw-wala"),
-    "dir_n": ("\u2191 Up", "\u2191 Pakadto sa ibabaw"),
+    "dir_n": ("\u2191 Up", "\u2191 Ibabaw"),
     "dir_ne": ("\u2197 Up-right", "\u2197 Ibabaw-kanan"),
-    "dir_cw": ("\u21bb Clockwise", "\u21bb Suno sa ligid sang orasan"),
-    "dir_ccw": ("\u21ba Counter-clockwise", "\u21ba Kontra sa ligid sang orasan"),
-    "dir_in": ("Inward (toward center)", "Pakadto sa tunga sang grupo"),
-    "dir_out": ("Outward (away from center)", "Palayo sa tunga sang grupo"),
-    "dir_still": ("Stationary", "Wala nagakilos"),
-    "dir_varied": ("Varied directions", "Lain-lain nga direksyon"),
-    "chip_file": ("File", "File"),
-    "chip_resolution": ("Resolution", "Resolusyon"),
-    "chip_fps": ("Frame rate", "Frame rate"),
-    "chip_duration": ("Duration", "Kalawigon"),
-    "chip_size": ("Size", "Kadakuon"),
-    "chip_status": ("Status", "Kahimtangan"),
+    "dir_cw": ("\u21bb Clockwise", "\u21bb Clockwise"),
+    "dir_ccw": ("\u21ba Counter-CW", "\u21ba Counter-CW"),
+    "dir_in": ("\u2194 Inward", "\u2194 Pasulod"),
+    "dir_out": ("\u2194 Outward", "\u2194 Pagwa"),
+    "dir_still": ("\u2022 Stationary", "\u2022 Wala nagakilos"),
+    "dir_varied": ("\u21c4 Varied", "\u21c4 Lain-lain"),
     "empty_upload": (
-        "Open the sidebar (arrow at the top-left on phones), upload a recorded "
-        "video under Video source, then press Start.",
-        "Buksi ang sidebar (ang arrow sa ibabaw nga wala sa telepono), i-upload "
-        "ang narekord nga video sa idalom sang Video source, dayon pindota ang Umpisahan."),
+        "Live Video — Click Upload below to load a recorded video, then press Start.",
+        "Live Video — Pindota ang Upload sa idalom para magbutang sang video, dayon Start."),
     "frame_progress": ("Frame {pos} / {total}", "Frame {pos} / {total}"),
-    "frame_progress_t": ("Frame {pos} / {total}  |  {t}", "Frame {pos} / {total}  |  {t}"),
+    "frame_progress_t": ("Frame {pos} / {total}  ·  {t}", "Frame {pos} / {total}  ·  {t}"),
     "model_missing": (
-        "YOLOv8 model not found at '{path}'. Put your weights beside dashboard.py "
-        "or set the path in Settings.",
-        "Wala makita ang YOLOv8 model sa '{path}'. Ibutang ang imo weights tupad "
-        "sa dashboard.py ukon ilisan ang path sa Settings."),
-    "loading": (
-        "Loading YOLOv8 model and DeepSORT tracker. The first run can take a minute.",
-        "Gina-load ang YOLOv8 model kag DeepSORT tracker. Mahimo magdugay sang isa ka minuto sa una."),
-    "err_start": ("Could not start the pipeline: {e}", "Indi mapasugod ang pipeline: {e}"),
+        "YOLOv8 model not found at '{path}'. Put your weights beside dashboard.py or update Settings.",
+        "Wala makita ang YOLOv8 model sa '{path}'. Ibutang ang weights tupad sa dashboard.py ukon ilisan sa Settings."),
+    "loading": ("Loading YOLOv8 & DeepSORT...", "Gina-load ang YOLOv8 kag DeepSORT..."),
+    "err_start": ("Could not start pipeline: {e}", "Indi mapasugod ang pipeline: {e}"),
     "err_run": ("Analysis stopped at frame {idx}: {e}", "Nahunong ang analisis sa frame {idx}: {e}"),
     "err_details": ("Error details", "Detalye sang error"),
     # analytics
-    "no_results": ("No results yet. Upload a video and press Start on the sidebar.",
-                   "Wala pa sing resulta. Mag-upload sang video kag pindota ang Umpisahan sa sidebar."),
+    "no_results": ("No results yet. Upload a video and press Start on the Dashboard.",
+                   "Wala pa sing resulta. Mag-upload sang video kag pindota ang Start sa Dashboard."),
     "frames_analysed": ("Frames analysed", "Mga frame nga na-analisa"),
     "avg_fish_frame": ("Avg fish / frame", "Average nga isda kada frame"),
     "peak_count": ("Peak count", "Pinakamataas nga ihap"),
+    "k_dominant": ("Dominant behavior", "Pinakamadamo nga batasan"),
     "sub_beh_dist": ("Behavior distribution", "Pagpanghatag sang batasan"),
     "share_pct": ("Share (%)", "Bahin (%)"),
-    "sub_beh_time": ("Behavior over time (fish per category)",
-                     "Batasan sa paglabay sang oras (isda kada klase)"),
+    "sub_beh_time": ("Behavior over time", "Batasan sa paglabay sang oras"),
     "sub_fish_count": ("Fish count", "Ihap sang isda"),
-    "sub_speed": ("Mean speed (BL/s) and group alignment",
-                  "Average nga kadasig (BL/s) kag pag-alinyar sang grupo"),
-    "sub_depth": ("Surface vs bottom layer (% of fish)",
-                  "Ibabaw kontra idalom nga bahin (% sang isda)"),
-    "col_surface": ("Surface layer (%)", "Ibabaw nga bahin (%)"),
-    "col_bottom": ("Bottom layer (%)", "Idalom nga bahin (%)"),
-    "sub_active": ("Active vs slow/inactive fish", "Aktibo kontra mahinay/wala nagakilos nga isda"),
+    "sub_speed": ("Mean speed (BL/s) and alignment", "Average nga kadasig (BL/s) kag alinyar"),
+    "sub_depth": ("Surface vs bottom layer (%)", "Ibabaw kontra idalom (%)"),
+    "col_surface": ("Surface (%)", "Ibabaw (%)"),
+    "col_bottom": ("Bottom (%)", "Idalom (%)"),
+    "sub_active": ("Active vs inactive fish", "Aktibo kontra mahinay nga isda"),
     "sub_cohesion": ("School cohesion (%)", "Pagtipon sang grupo (%)"),
-    "sub_pattern": ("Swimming pattern distribution", "Pagpanghatag sang pattern sang paglangoy"),
+    "sub_pattern": ("Swimming pattern distribution", "Pagpanghatag sang pattern"),
     "col_speed": ("Mean speed (BL/s)", "Average nga kadasig (BL/s)"),
-    "col_align": ("Group alignment", "Pag-alinyar sang grupo"),
+    "col_align": ("Alignment", "Alinyar"),
     "col_cohesion": ("Cohesion (%)", "Pagtipon (%)"),
-    "sub_per_fish": ("Per-fish tracking summary", "Katingban sang pagsubay kada isda"),
+    "sub_per_fish": ("Per-fish tracking summary", "Katingban kada isda"),
     "sub_traj": ("Swimming trajectories", "Dalan sang paglangoy"),
     "dl_timeline": ("Download timeline (CSV)", "I-download ang timeline (CSV)"),
     "dl_tracks": ("Download per-fish summary (CSV)", "I-download ang katingban kada isda (CSV)"),
     "dl_alerts": ("Download alert log (CSV)", "I-download ang log sang pahibalo (CSV)"),
     "col_track_id": ("Track ID", "Track ID"),
-    "col_first": ("First seen (s)", "Una nga nakita (s)"),
-    "col_last": ("Last seen (s)", "Katapusan nga nakita (s)"),
-    "col_samples": ("Samples", "Mga sample"),
-    "col_max_speed": ("Max speed (BL/s)", "Pinakamataas nga kadasig (BL/s)"),
+    "col_first": ("First seen (s)", "Una nakita (s)"),
+    "col_last": ("Last seen (s)", "Katapusan nakita (s)"),
+    "col_samples": ("Samples", "Samples"),
+    "col_max_speed": ("Max speed (BL/s)", "Max kadasig (BL/s)"),
     "col_path": ("Path length (BL)", "Kalawigon sang dalan (BL)"),
-    "col_turn": ("Mean turn (deg)", "Average nga liko (deg)"),
+    "col_turn": ("Mean turn (deg)", "Average liko (deg)"),
     "col_unusual_pct": ("Abnormal (%)", "Abnormal (%)"),
     # alerts
     "al_total": ("Total alerts", "Tanan nga pahibalo"),
@@ -568,10 +481,10 @@ TR = {
     "al_warning": ("Warning", "Pahimangno"),
     "al_last": ("Last alert", "Katapusan nga pahibalo"),
     "al_none": ("No abnormal behavior alerts so far.", "Wala pa sing pahibalo sang abnormal nga paglangoy."),
-    "al_video": ("video", "video"),
-    "al_fish": ("fish", "isda"),
-    "al_logged": ("logged", "natala"),
-    "al_filter": ("Filter severity", "I-filter suno sa kabug-at sang pahibalo"),
+    "al_video": ("Video", "Video"),
+    "al_fish": ("Fish", "Isda"),
+    "al_logged": ("Logged", "Natala"),
+    "al_filter": ("Filter severity", "I-filter suno sa kabug-at"),
     "ac_video_time": ("Video time", "Oras sa video"),
     "ac_severity": ("Severity", "Kabug-at"),
     "ac_title": ("Alert", "Pahibalo"),
@@ -582,38 +495,29 @@ TR = {
     "sev_critical": ("Critical", "Kritikal"),
     "sev_warning": ("Warning", "Pahimangno"),
     # settings
-    "s_tab1": ("Model and detection", "Model kag pagpangita"),
-    "s_tab2": ("Video and tracking", "Video kag pagsubay"),
-    "s_tab3": ("Behavior rules & alerts", "Pagsulundan kag mga pahibalo"),
+    "s_tab1": ("Model & Detection", "Model kag Pagpangita"),
+    "s_tab2": ("Video & Tracking", "Video kag Pagsubay"),
+    "s_tab3": ("Rules & Alerts", "Pagsulundan kag Pahibalo"),
     "s_weights": ("YOLOv8 weights path", "Path sang YOLOv8 weights"),
-    "s_weights_help": ("Relative to this folder or an absolute path.",
-                       "Relatibo sa sini nga folder ukon bug-os nga path."),
+    "s_weights_help": ("Relative to this folder or an absolute path.", "Relatibo sa folder ukon bug-os nga path."),
     "s_found": ("Model file found.", "Nakita ang model file."),
     "s_notfound": ("Model file not found.", "Wala makita ang model file."),
     "s_conf": ("Confidence threshold", "Confidence threshold"),
     "s_iou": ("NMS IoU threshold", "NMS IoU threshold"),
     "s_imgsz": ("Inference image size", "Kadako sang imahe sa inference"),
-    "s_clahe": ("Apply CLAHE (local contrast enhancement)",
-                "Gamiton ang CLAHE (pagpaayo sang local contrast)"),
+    "s_clahe": ("Apply CLAHE (contrast enhancement)", "Gamiton ang CLAHE"),
     "s_clip": ("CLAHE clip limit", "CLAHE clip limit"),
     "s_tile": ("CLAHE tile grid size", "CLAHE tile grid size"),
     "s_stride": ("Process every Nth frame", "Proseso kada ika-N nga frame"),
-    "s_realtime": ("Play video live (real-time speed, smooth playback)",
-                   "Ipakita ang video nga live (kadasig sang tuod nga video)"),
-    "s_maxw": ("Max working width (px)", "Pinakamataas nga kalapad sang pagtrabaho (px)"),
-    "s_fast": ("Fast tracking (lightweight appearance features, much faster)",
-               "Dasig nga pagsubay (gaan nga appearance features, mas dasig)"),
-    "s_fast_help": (
-        "Replaces the MobileNet embedder of DeepSORT with a small colour histogram. Turn off if IDs swap too often.",
-        "Gina-ilisan ang MobileNet embedder sang DeepSORT sang gamay nga colour histogram. Patya kon nagaliwat ang mga ID."),
-    "s_ds_age": ("Max age (frames a lost track is kept)",
-                 "Max age (mga frame nga ginatago ang nawala nga track)"),
-    "s_ds_ninit": ("Frames to confirm a track (n_init)",
-                   "Mga frame para makumpirma ang track (n_init)"),
+    "s_realtime": ("Play video live (real-time speed)", "Ipakita ang video nga live"),
+    "s_maxw": ("Max working width (px)", "Pinakamataas nga kalapad (px)"),
+    "s_fast": ("Fast tracking (lightweight histogram features)", "Dasig nga pagsubay"),
+    "s_fast_help": ("Replaces MobileNet with a lightweight color histogram.", "Gina-ilisan ang MobileNet sang gaan nga colour histogram."),
+    "s_ds_age": ("Max age (frames kept)", "Max age"),
+    "s_ds_ninit": ("Frames to confirm track (n_init)", "Frames para makumpirma (n_init)"),
     "s_ds_cos": ("Max cosine distance", "Max cosine distance"),
-    "s_alerts_head": ("Alerts", "Mga pahibalo"),
-    "s_alert_cd": ("Cooldown between repeated alerts (video seconds)",
-                   "Paghulat sa tunga sang liwat nga pahibalo (segundo sang video)"),
+    "s_alerts_head": ("Alert Preferences", "Setting sang Pahibalo"),
+    "s_alert_cd": ("Cooldown between repeated alerts (seconds)", "Paghulat sa liwat nga pahibalo (segundo)"),
     "s_restore": ("Restore defaults", "Ibalik ang default"),
 }
 
@@ -624,16 +528,8 @@ BEH_KEY = {
     UNUSUAL: "beh_unusual",
     UNSURE: "beh_unsure",
 }
-BADGE_KEY = {
-    NORMAL: "bdg_normal",
-    SCHOOL: "bdg_school",
-    FEED: "bdg_feed",
-    UNUSUAL: "bdg_unusual",
-    UNSURE: "bdg_unsure",
-}
 REASON_KEYS = {r: "at_" + k for k, r in KIND_REASON.items()}
 REC_KEYS = {r: "rec_" + k for k, r in KIND_REASON.items()}
-
 
 def T(key: str, **kw) -> str:
     idx = 1 if st.session_state.get("lang") == "Hiligaynon" else 0
@@ -643,27 +539,21 @@ def T(key: str, **kw) -> str:
     text = entry[idx] or entry[0]
     return text.format(**kw) if kw else text
 
-
 def top_beh(counts, default=NORMAL):
     best = max(SHOWN, key=lambda b: counts.get(b, 0))
     return best if counts.get(best, 0) > 0 else default
 
-
 def beh(b: str) -> str:
     return T(BEH_KEY[b]) if b in BEH_KEY else b
-
 
 def pat(p: str) -> str:
     return T(PAT_KEY[p]) if p in PAT_KEY else p
 
-
 def status_label(s: str) -> str:
     return T("st_" + s)
 
-
 def sev_label(sev: str) -> str:
     return T("sev_" + sev.lower())
-
 
 def rec_steps(reason: str, html: bool = True, english: bool = False) -> str:
     key = REC_KEYS.get(reason, "rec_irregular")
@@ -671,41 +561,37 @@ def rec_steps(reason: str, html: bool = True, english: bool = False) -> str:
     parts = [f"{i}. {p.strip()}" for i, p in enumerate(raw.split("|"), 1)]
     return ("<br>" if html else " ").join(parts)
 
-
 def alert_rec_text(a: dict, html: bool = False) -> str:
     return rec_steps(a.get("reasons", ""), html=html)
-
 
 def alert_title(a: dict) -> str:
     return T("ttl_" + a.get("type", "gasp"))
 
-
 def alert_text(a: dict) -> str:
     return T("msg_" + a.get("type", "gasp"))
 
-
 THEMES = {
-    "Brackish Emerald": dict(
-        side="#0c2a22", side_text="#e6f4ee", side_muted="#7fa898",
-        main="#f1f7f4", card="#ffffff", border="#dbe7e1",
-        text="#10261e", muted="#5d7a6d", accent="#10b981", soft="#e3f5ec"),
+    "Clean Light": dict(
+        side="#ffffff", side_text="#0f172a", side_muted="#64748b",
+        main="#f8fafc", card="#ffffff", border="#e2e8f0",
+        text="#0f172a", muted="#64748b", accent="#0d9488", soft="#f0fdfa"),
     "Oceanic Aqua": dict(
-        side="#0e2433", side_text="#e8f1f5", side_muted="#7f9db0",
-        main="#f2f7f9", card="#ffffff", border="#dce8ee",
-        text="#0f2430", muted="#5b7482", accent="#14b8a6", soft="#e6f6f2"),
-    "Midnight Pond": dict(
-        side="#0a1020", side_text="#e7eaf5", side_muted="#7d86a8",
-        main="#eceff6", card="#ffffff", border="#d9deea",
-        text="#141a2e", muted="#5f6985", accent="#6366f1", soft="#e8eaff"),
-    "Coastal Slate": dict(
-        side="#1e2a35", side_text="#eaeff3", side_muted="#8497a6",
-        main="#f3f4f6", card="#ffffff", border="#dde1e6",
-        text="#1b2630", muted="#617080", accent="#4f7cac", soft="#e7eef6"),
+        side="#0e2433", side_text="#f1f5f9", side_muted="#94a3b8",
+        main="#f8fafc", card="#ffffff", border="#e2e8f0",
+        text="#0f172a", muted="#64748b", accent="#0d9488", soft="#f0fdfa"),
+    "Brackish Emerald": dict(
+        side="#0c2a22", side_text="#f1f5f9", side_muted="#94a3b8",
+        main="#f8fafc", card="#ffffff", border="#e2e8f0",
+        text="#0f172a", muted="#64748b", accent="#059669", soft="#ecfdf5"),
+    "Midnight Slate": dict(
+        side="#0f172a", side_text="#f8fafc", side_muted="#94a3b8",
+        main="#f8fafc", card="#ffffff", border="#e2e8f0",
+        text="#0f172a", muted="#64748b", accent="#2563eb", soft="#eff6ff"),
 }
 
 DEFAULTS = {
     "page": "Dashboard",
-    "theme": "Oceanic Aqua",
+    "theme": "Clean Light",
     "lang": "English",
     "running": False,
     "vibrate": True,
@@ -743,13 +629,11 @@ CORNER_MARGIN = 0.10
 
 for _k, _v0 in DEFAULTS.items():
     st.session_state.setdefault(_k, _v0)
-
 st.session_state.setdefault("video_path", None)
 st.session_state.setdefault("video_sig", None)
 st.session_state.setdefault("video_info", None)
 st.session_state.setdefault("preview", None)
 st.session_state.setdefault("last_frame", None)
-
 
 # ----------------------------------------------------------------------------
 # Analysis state
@@ -757,14 +641,12 @@ st.session_state.setdefault("last_frame", None)
 def angdiff(a: float, b: float) -> float:
     return abs((a - b + 180.0) % 360.0 - 180.0)
 
-
 def iou_ltrb(a, b) -> float:
     x1, y1 = max(a[0], b[0]), max(a[1], b[1])
     x2, y2 = min(a[2], b[2]), min(a[3], b[3])
     inter = max(0.0, x2 - x1) * max(0.0, y2 - y1)
     ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
     return inter / ua if ua > 0 else 0.0
-
 
 def reuse_lost_id(A, ltrb, t_sec, seen, max_gap=10.0, max_dist_bl=4.0):
     cx, cy = (ltrb[0] + ltrb[2]) / 2.0, (ltrb[1] + ltrb[3]) / 2.0
@@ -785,10 +667,8 @@ def reuse_lost_id(A, ltrb, t_sec, seen, max_gap=10.0, max_dist_bl=4.0):
         best.still_since = None
     return best
 
-
 class TrackStat:
     """Movement statistics of one DeepSORT track."""
-
     def __init__(self, tid: int, t_sec: float):
         self.id = tid
         self.first_t = t_sec
@@ -856,7 +736,6 @@ class TrackStat:
         elif self.n >= 2:
             self.still_since = None
 
-
 class Analysis:
     def __init__(self):
         self.reset()
@@ -892,10 +771,8 @@ class Analysis:
         self.feed_base = None
         self.feed_on_t = None
 
-
 if "A" not in st.session_state:
     st.session_state.A = Analysis()
-
 
 # ----------------------------------------------------------------------------
 # Helpers
@@ -904,19 +781,16 @@ def fmt_t(sec: float) -> str:
     sec = max(0, int(sec))
     return f"{sec // 3600:02d}:{(sec % 3600) // 60:02d}:{sec % 60:02d}"
 
-
 def to_int_id(tid) -> int:
     try:
         return int(tid)
     except (TypeError, ValueError):
         return abs(hash(str(tid))) % 100000
 
-
 def id_color(tid):
     hsv = np.uint8([[[(to_int_id(tid) * 47) % 180, 200, 255]]])
     b, g, r = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0]
     return int(b), int(g), int(r)
-
 
 def resolve_path(p: str) -> str:
     if os.path.isfile(p):
@@ -924,12 +798,10 @@ def resolve_path(p: str) -> str:
     alt = os.path.join(BASE_DIR, p)
     return alt if os.path.isfile(alt) else p
 
-
 @st.cache_resource(show_spinner="Loading YOLOv8 model...")
 def load_model(path: str):
     from ultralytics import YOLO
     return YOLO(path)
-
 
 @st.cache_resource
 def has_gpu() -> bool:
@@ -938,7 +810,6 @@ def has_gpu() -> bool:
         return bool(torch.cuda.is_available())
     except Exception:
         return False
-
 
 def make_tracker(cfg):
     from deep_sort_realtime.deepsort_tracker import DeepSort
@@ -960,9 +831,7 @@ def make_tracker(cfg):
         pass
     return DeepSort(**kw)
 
-
 _EMB_FALLBACK = np.full(32, 1.0 / math.sqrt(32), dtype=np.float32)
-
 
 def hist_embeds(frame, dets):
     H, W = frame.shape[:2]
@@ -982,10 +851,7 @@ def hist_embeds(frame, dets):
         out.append(v / nv if nv > 0 else _EMB_FALLBACK)
     return out
 
-
 _CLAHE = {}
-
-
 def apply_clahe(frame, clip, tile):
     key = (float(clip), int(tile))
     cl = _CLAHE.get(key)
@@ -995,10 +861,8 @@ def apply_clahe(frame, clip, tile):
     l, a, b = cv2.split(lab)
     return cv2.cvtColor(cv2.merge((cl.apply(l), a, b)), cv2.LAB2BGR)
 
-
 def settings_snapshot() -> dict:
     return {k: st.session_state[k] for k in DEFAULTS}
-
 
 def current_status() -> str:
     ss = st.session_state
@@ -1012,7 +876,6 @@ def current_status() -> str:
     if A.pos > 0:
         return "Paused"
     return "Ready"
-
 
 # ----------------------------------------------------------------------------
 # Video upload handling
@@ -1031,7 +894,6 @@ def read_video_info(path: str, name: str, size: int):
     info = dict(name=name, size_mb=size / 1_048_576, fps=fps, frames=frames,
                 width=w, height=h, duration=frames / fps if frames else 0.0)
     return info, preview
-
 
 def handle_upload():
     ss = st.session_state
@@ -1080,7 +942,6 @@ def handle_upload():
     ss.running = False
     ss.A = Analysis()
 
-
 # ----------------------------------------------------------------------------
 # Control callbacks
 # ----------------------------------------------------------------------------
@@ -1089,7 +950,6 @@ def go_page(name: str):
     ss.page = name
     if ss.running:
         ss.running = False
-
 
 def on_start():
     ss = st.session_state
@@ -1100,7 +960,6 @@ def on_start():
         ss.last_frame = None
     ss.page = "Dashboard"
     ss.running = True
-
 
 def on_feed():
     A = st.session_state.A
@@ -1115,10 +974,8 @@ def on_feed():
         A.feed_on_t = None
     A.notes.append(make_note(t_now, "feed_on" if A.feed_mode else "feed_off"))
 
-
 def on_stop():
     st.session_state.running = False
-
 
 def on_reset():
     ss = st.session_state
@@ -1126,20 +983,14 @@ def on_reset():
     ss.A = Analysis()
     ss.last_frame = None
 
-
 def restore_defaults():
     keep = {"page", "theme", "lang", "running", "vibrate", "sound"}
     for k, v in DEFAULTS.items():
         if k not in keep:
             st.session_state[k] = v
 
-
 # ----------------------------------------------------------------------------
 # Computer-vision core
-# - Feeding OFF: Smooth, Upright, Strong, Schooling -> NORMAL; deviation -> ABNORMAL
-# - Feeding ON:  Feeding baseline active (rapid/coordinated surface movement,
-#                intact group, smooth dip-return rhythm, upright posture -> FEED;
-#                abnormal feeding response/deviation -> ABNORMAL)
 # ----------------------------------------------------------------------------
 def make_alert(kind, sev, t_sec, ids, affected):
     reason = KIND_REASON[kind]
@@ -1150,10 +1001,8 @@ def make_alert(kind, sev, t_sec, ids, affected):
                 recommendation=rec_steps(reason, html=False, english=True),
                 logged_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
 
-
 def make_note(t_sec, key, **kw):
     return dict(time_s=round(t_sec, 2), video_time=fmt_t(t_sec), key=key, kw=kw)
-
 
 def draw_overlay(out, ov, t_sec):
     h, w = out.shape[:2]
@@ -1182,7 +1031,6 @@ def draw_overlay(out, ov, t_sec):
                 0.65 * scale, (255, 255, 255), 1, cv2.LINE_AA)
     return out
 
-
 def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     t_sec = idx / fps
     h0, w0 = frame.shape[:2]
@@ -1194,7 +1042,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     proc = apply_clahe(frame, cfg["clahe_clip"], cfg["clahe_tile"]) if cfg["use_clahe"] else frame
     if A.bg is None:
         A.bg = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-
     res = model.predict(proc, conf=float(cfg["conf"]), iou=float(cfg["iou"]),
                         imgsz=int(cfg["imgsz"]), verbose=False)[0]
     dets = []
@@ -1204,12 +1051,10 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         for (x1, y1, x2, y2), c in zip(xyxy, confs):
             dets.append(([float(x1), float(y1), float(x2 - x1), float(y2 - y1)],
                          float(c), "milkfish"))
-
     if A.fast_track:
         tracks = A.tracker.update_tracks(dets, embeds=hist_embeds(proc, dets))
     else:
         tracks = A.tracker.update_tracks(dets, frame=proc)
-
     act: list[TrackStat] = []
     seen = set()
     for tr in tracks:
@@ -1230,7 +1075,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             ts = A.tracks[tid] = TrackStat(tid, t_sec)
         ts.update(ltrb, t_sec, dt)
         act.append(ts)
-
     det_ltrb = [(d[0][0], d[0][1], d[0][0] + d[0][2], d[0][1] + d[0][3]) for d in dets]
     used = set()
     for t in act:
@@ -1245,7 +1089,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             used.add(bi)
     pending = [db for j, db in enumerate(det_ltrb) if j not in used]
     n_det = len(det_ltrb)
-
     n = len(act)
     pol = nn_bl = cohesion = circ = radius = circ_signed = 0.0
     grp_heading, n_headed = None, 0
@@ -1256,7 +1099,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     H = np.full(n, np.nan)
     spd = np.zeros(n)
     act_mask = np.zeros(n, bool)
-
     if n:
         with np.errstate(all="ignore"):
             P = np.array([t.pts[-1] for t in act], dtype=float)
@@ -1298,13 +1140,11 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 break
         if ref and t_sec - ref[0] >= 1.0 and ref[1] > 1e-6:
             ratio = radius / ref[1]
-
     mean_spd = float(spd.mean()) if n else 0.0
     n_active = int(act_mask.sum())
     n_inactive = n - n_active
     valid_c = ~np.isnan(cosc)
     away_frac = float((cosc[valid_c] < -0.3).mean()) if valid_c.any() else 0.0
-
     enough = n >= SCHOOL_MIN_FISH
     ynorm = (P[:, 1] / max(h, 1)) if n else np.zeros(0)
     f_surf = float((ynorm < SURFACE_Y_MAX).mean()) if n else 0.0
@@ -1312,7 +1152,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     D = np.linalg.norm(P[:, None, :] - P[None, :, :], axis=2) if n else np.zeros((0, 0))
     is_school = np.zeros(n, bool)
     counts = Counter()
-
     feeding_active = bool(A.feed_mode)
     feed_elapsed = (t_sec - A.feed_on_t) if (feeding_active and A.feed_on_t is not None) else 0.0
     grp_ref_spd = max(mean_spd, 1.0)
@@ -1326,20 +1165,17 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             t.in_surf = None
             t.weak_since = None
             t.corner_since = None
-
         x, y = float(P[i, 0]), float(P[i, 1])
         bw, bh = t.box[2] - t.box[0], t.box[3] - t.box[1]
         aspect = bw / max(bh, 1)
         hist.append((t_sec, t.speed, t.heading, x, y, aspect))
         while hist and t_sec - hist[0][0] > 10.0:
             hist.popleft()
-
         last1 = [s for s in hist if t_sec - s[0] <= 1.0]
         last3 = [s for s in hist if t_sec - s[0] <= 3.0]
         v = np.array([s[1] for s in last3]) if last3 else np.array([t.speed])
         ready = len(v) >= 4 and len(last3) >= 1 and (t_sec - last3[0][0] >= 1.0)
         cv = float(v.std() / max(float(v.mean()), 1e-6))
-
         signed_turns = []
         abs_turns = []
         for a_s, b_s in zip(last1, last1[1:]):
@@ -1347,15 +1183,12 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 diff_signed = (b_s[2] - a_s[2] + 180.0) % 360.0 - 180.0
                 signed_turns.append(diff_signed)
                 abs_turns.append((abs(diff_signed), b_s[0] - a_s[0]))
-
         turn_rate = sum(d for d, _ in abs_turns) / max(sum(s for _, s in abs_turns), 1e-6)
         net_spin = abs(sum(signed_turns))
         others = np.delete(np.arange(n), i)
         bl_i = max(float(t.bl or 1.0), 1.0)
-
         yn = y / max(h, 1)
         xn = x / max(w, 1)
-
         if yn < SURFACE_Y_MAX:
             if t.in_surf is False:
                 t.surf_events.append(t_sec)
@@ -1364,11 +1197,9 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             t.in_surf = False
         while t.surf_events and t_sec - t.surf_events[0] > 10.0:
             t.surf_events.popleft()
-
         surface_gasp = (len(t.surf_events) >= 3) or (
             yn < 0.08 and len(last3) >= 4 and all((s[4] / max(h, 1)) < 0.09 for s in last3)
         )
-
         win = [s for s in hist if t_sec - s[0] <= 2.5]
         tilted_or_sinking = False
         if len(win) >= 2 and (t_sec - win[0][0] > 1.8):
@@ -1387,32 +1218,27 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
              and all(np.sign(st_) == np.sign(signed_turns[0]) for st_ in signed_turns if st_ != 0))
             or tilted_or_sinking
         )
-
         frantic_burst = (
             ready and (
                 (t.speed > 2.2 * grp_ref_spd and turn_rate > 45.0)
                 or (turn_rate > 65.0 and cv > 0.55)
             )
         )
-
         jerky = bool(
             ready and not frantic_burst and not spiraling
             and ((cv > 0.45 and turn_rate > 30.0) or (turn_rate > 50.0 and cv > 0.25))
         )
-
         weak_now = (
             (n >= 3 and len(others) > 0 and t.speed < 0.25 * float(spd[others].mean()))
             or (t.speed < MIN_MOVE_BLS and yn > BOTTOM_Y_MIN)
         )
         t.weak_since = (t.weak_since if t.weak_since is not None else t_sec) if weak_now else None
         weak = t.weak_since is not None and (t_sec - t.weak_since >= 2.5)
-
         isolated = bool(
             n >= 3 and len(others) > 0
             and np.linalg.norm(P[i] - np.median(P[others], axis=0)) > 4.0 * bl_i
             and np.min(D[i, others]) > 2.5 * bl_i
         )
-
         at_corner_or_edge = (
             (xn < CORNER_MARGIN or xn > 1.0 - CORNER_MARGIN)
             and (yn < 0.18 or yn > 0.82)
@@ -1421,7 +1247,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         corner_now = at_corner_or_edge and (near_neighbors >= 2 or t.speed < 0.6 * grp_ref_spd)
         t.corner_since = (t.corner_since if t.corner_since is not None else t_sec) if corner_now else None
         cornering = t.corner_since is not None and (t_sec - t.corner_since >= 2.5)
-
         if t.heading is not None and len(others) > 0:
             is_school[i] = any(
                 D[i, j] < SCHOOL_DIST_BL * bl_i
@@ -1430,9 +1255,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 for j in others
             )
 
-        # --------------------------------------------------------------------
-        # Branch 1: Feeding Mode is ON -> Evaluate against Feeding Baseline
-        # --------------------------------------------------------------------
         if feeding_active:
             f_spiral = bool(spiraling or aspect < 0.65)
             f_gasp = bool(surface_gasp and not f_spiral)
@@ -1458,7 +1280,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                     or (feed_elapsed >= 2.5 and yn > FEED_ZONE_Y_MAX and t.speed < 0.65 * grp_ref_spd)
                 )
             )
-
             reason = (
                 R_F_SPIRAL if f_spiral else
                 R_F_GASP if f_gasp else
@@ -1468,7 +1289,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 R_F_WEAK if f_weak else ""
             )
             t.reason = reason
-
             rhythmic_ok = (not ready) or (cv <= 0.65 and turn_rate <= 45.0)
             if reason:
                 raw = UNUSUAL
@@ -1477,9 +1297,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             else:
                 raw = UNSURE
         else:
-            # ----------------------------------------------------------------
-            # Branch 2: Feeding Mode is OFF -> General Swimming Movement Rule
-            # ----------------------------------------------------------------
             reason = (
                 R_GASP if surface_gasp else
                 R_SPIRAL if spiraling else
@@ -1490,7 +1307,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 R_JERKY if jerky else ""
             )
             t.reason = reason
-
             smooth_and_strong = (not ready or (cv <= 0.45 and turn_rate <= 30.0)) and (t.speed >= MIN_MOVE_BLS)
             if reason:
                 raw = UNUSUAL
@@ -1500,7 +1316,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 raw = NORMAL
             else:
                 raw = UNSURE
-
         t.raw_labels.append(raw)
         t.label = raw
         t.counts[raw] += 1
@@ -1517,7 +1332,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     A.peak = max(A.peak, n_det)
     A.n_proc += 1
 
-    # Group State: Any deviation -> ABNORMAL; else Feeding (when ON) / Cohesive Schooling / Normal
     if n_unusual > 0:
         gstate = UNUSUAL
     elif feeding_now:
@@ -1527,7 +1341,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     else:
         gstate = NORMAL
 
-    # Feeding episode notes
     if feeding_now:
         if A.feed_ep is None:
             A.feed_ep = [t_sec, t_sec, False]
@@ -1543,13 +1356,10 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                                      d=f"{A.feed_ep[1] - A.feed_ep[0]:.0f} s"))
             A.await_sat = True
         A.feed_ep = None
-
-    if (A.await_sat and enough and pol >= SCHOOL_POL_MIN
-            and n_unusual == 0):
+    if (A.await_sat and enough and pol >= SCHOOL_POL_MIN and n_unusual == 0):
         A.notes.append(make_note(t_sec, "note_satiation"))
         A.await_sat = False
 
-    # Swimming pattern
     if n < 2:
         raw_pat = "-"
     elif ratio >= SCATTER_RATIO and away_frac >= 0.5:
@@ -1566,7 +1376,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         raw_pat = "Dispersed"
     else:
         raw_pat = "Mixed"
-
     A.pat_hist.append(raw_pat)
     pattern = Counter(A.pat_hist).most_common(1)[0][0]
     if pattern != "-":
@@ -1590,8 +1399,13 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         dkey = "dir_varied"
 
     A.live_fish = sorted(
-        [(t.id, DIR_KEYS[compass_idx(t.heading)] if t.heading is not None else "dir_still",
-          t.speed, t.label) for t in act], key=lambda x: x[0])
+        [(t.id,
+          DIR_KEYS[compass_idx(t.heading)] if t.heading is not None else "dir_still",
+          t.speed,
+          t.label,
+          t.reason) for t in act],
+        key=lambda x: x[0]
+    )
 
     ugroups: dict = {}
     for t in act:
@@ -1649,7 +1463,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     out = draw_overlay(frame.copy(), A.overlay, t_sec)
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB), row, new_alerts
 
-
 def alert_fx(placeholder, cfg):
     js = []
     if cfg["vibrate"]:
@@ -1664,18 +1477,16 @@ def alert_fx(placeholder, cfg):
         with placeholder:
             components.html(html_str, height=1)
 
-
 # ----------------------------------------------------------------------------
-# Styling
+# Minimalist Styling (Wireframe-matched)
 # ----------------------------------------------------------------------------
 _FALLBACK_LOGO = (
     "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
-    "<rect width='64' height='64' rx='14' fill='%2314b8a6'/>"
+    "<rect width='64' height='64' rx='14' fill='%230d9488'/>"
     "<path d='M10 32c8-12 24-14 36-4l8-6v20l-8-6c-12 10-28 8-36-4z' fill='white'/>"
-    "<circle cx='22' cy='29' r='2' fill='%2314b8a6'/></svg>")
+    "<circle cx='22' cy='29' r='2' fill='%230d9488'/></svg>")
 
-
-def logo_uri(accent: str = "") -> str:
+def logo_uri() -> str:
     for path, mime in ((LOGO_FILE, "image/png"),
                        (os.path.join(BASE_DIR, "logo.jpg"), "image/jpeg"),
                        (os.path.join(BASE_DIR, "logo.jpeg"), "image/jpeg")):
@@ -1687,194 +1498,420 @@ def logo_uri(accent: str = "") -> str:
                 pass
     return LOGO_URL or _FALLBACK_LOGO
 
-
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-:root{--r:16px;--sh:0 1px 2px rgba(16,38,30,.05),0 6px 20px -8px rgba(16,38,30,.12);
-  --acc2:color-mix(in srgb,__ACCENT__ 65%,#ffffff);}
-.stApp{background:radial-gradient(1200px 500px at 85% -10%,__SOFT__ 0%,transparent 60%),__MAIN__;font-size:15px;}
-.stApp,.stApp p,.stApp label,.stApp li,.stApp h1,.stApp h2,.stApp h3,.stApp h4,
-.stApp input,.stApp textarea,.stApp button p,.stApp td,.stApp th{
-  font-family:'Inter',-apple-system,'Segoe UI',Roboto,Arial,sans-serif;}
-header[data-testid="stHeader"]{background:transparent;}
-#MainMenu,footer{visibility:hidden;}
-[data-testid="stStatusWidget"],[data-testid="stAppDeployButton"],.stDeployButton{display:none !important;}
-.block-container{padding:1.4rem clamp(.9rem,3vw,2rem) 3rem;max-width:1600px;}
-html{-webkit-text-size-adjust:100%;}
-[data-testid="stMain"] img,[data-testid="stMain"] video,[data-testid="stMain"] canvas{max-width:100%;height:auto;}
-[data-testid="stDataFrame"],[data-testid="stVegaLiteChart"]{max-width:100%;overflow-x:auto;}
-[data-testid="stProgress"] > div > div > div{background:linear-gradient(90deg,__ACCENT__,var(--acc2));border-radius:99px;}
-[data-testid="stProgress"] > div > div{border-radius:99px;}
-section[data-testid="stSidebar"],section[data-testid="stSidebar"] > div{
-  background:linear-gradient(180deg,__SIDE__ 0%,color-mix(in srgb,__SIDE__ 82%,#000) 100%);}
-section[data-testid="stSidebar"]{border-right:1px solid rgba(255,255,255,.06);}
-section[data-testid="stSidebar"] p,section[data-testid="stSidebar"] label,
-section[data-testid="stSidebar"] span,section[data-testid="stSidebar"] small{color:__SIDE_TEXT__;}
-section[data-testid="stSidebar"] .block-container{padding-top:1.2rem;}
-section[data-testid="stSidebar"] [data-testid="stSidebarHeader"]{background:transparent;}
-section[data-testid="stSidebar"] [data-baseweb="select"] > div{
-  background:rgba(255,255,255,.95);border-radius:12px;border:1px solid transparent;}
-section[data-testid="stSidebar"] [data-baseweb="select"] *{color:#14212b !important;}
-ul[role="listbox"] li[aria-selected="true"]{background:__SOFT__ !important;}
-section[data-testid="stSidebar"] .sec{font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;
-  color:__SIDE_MUTED__;margin:1.4rem 0 .45rem;font-weight:600;display:flex;align-items:center;gap:8px;}
-section[data-testid="stSidebar"] .sec::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.08);}
-section[data-testid="stSidebar"] .brand{display:flex;align-items:flex-start;gap:11px;padding:12px;
-  margin:.2rem 0 1rem;border-radius:14px;background:rgba(255,255,255,.05);
-  border:1px solid rgba(255,255,255,.07);font-weight:600;font-size:.8rem;line-height:1.3;color:__SIDE_TEXT__;}
-section[data-testid="stSidebar"] .brand img{width:40px;height:40px;border-radius:11px;flex:none;object-fit:cover;
-  box-shadow:0 0 0 2px rgba(255,255,255,.12);}
-section[data-testid="stSidebar"] .brand small{display:block;font-weight:400;font-size:.72rem;font-style:italic;
-  color:__SIDE_MUTED__;margin-top:3px;}
-section[data-testid="stSidebar"] button{border:none;background:transparent;border-radius:11px;min-height:2.3rem;
-  box-shadow:none;transition:background .15s ease,transform .15s ease;}
-section[data-testid="stSidebar"] button:hover{background:rgba(255,255,255,.08);}
-section[data-testid="stSidebar"] button:active{transform:scale(.98);}
-section[data-testid="stSidebar"] button p{font-size:.86rem;font-weight:500;}
-section[data-testid="stSidebar"] button:disabled{opacity:.35;}
-.st-key-nav button{justify-content:flex-start;}
-.st-key-nav button[kind="primary"],.st-key-nav button[data-testid="stBaseButton-primary"]{
-  background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(255,255,255,.04));
-  box-shadow:inset 3px 0 0 __ACCENT__;}
-.st-key-nav button[kind="primary"] p,.st-key-nav button[data-testid="stBaseButton-primary"] p{color:#fff;font-weight:600;}
-.st-key-btn_start button{background:linear-gradient(135deg,__ACCENT__,var(--acc2)) !important;
-  box-shadow:0 6px 16px -6px __ACCENT__;}
-.st-key-btn_start button p{color:#fff;font-weight:600;}
-.st-key-btn_start button:hover{filter:brightness(1.08);}
-.st-key-btn_stop button{border:1px solid rgba(255,255,255,.18);}
-.st-key-btn_stop button:not(:disabled) p{color:#ffb4b4;}
-.st-key-btn_reset button p{color:__SIDE_MUTED__;}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]{
-  background:rgba(255,255,255,.06);border:1.5px dashed color-mix(in srgb,__ACCENT__ 70%,transparent);border-radius:14px;}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] *{color:__SIDE_TEXT__ !important;}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button{
-  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.15);}
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:1.1rem;
-  flex-wrap:wrap;padding:14px 18px;background:__CARD__;border:1px solid __BORDER__;border-radius:var(--r);box-shadow:var(--sh);}
-.topbar .ttl{display:flex;align-items:center;gap:14px;min-width:0;}
-.topbar .logo{width:50px;height:50px;border-radius:14px;flex:none;object-fit:cover;
-  box-shadow:0 0 0 3px __SOFT__;}
-.topbar h1{font-size:1.02rem;margin:0;padding:0;color:__TEXT__;font-weight:650;letter-spacing:-.012em;line-height:1.25;}
-.topbar .sub{color:__MUTED__;font-size:.8rem;margin-top:3px;}
-.topbar .sub i{font-style:italic;}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
-  background:__SOFT__;border:1px solid __BORDER__;font-size:.76rem;color:__TEXT__;font-weight:600;white-space:nowrap;flex:none;}
-.pill i{width:8px;height:8px;border-radius:50%;display:inline-block;background:#9aa7b0;}
-.pill.running i{background:#10b981;animation:pulse 1.6s infinite;}
-.pill.paused i{background:#f59e0b;}
-.pill.completed i{background:__ACCENT__;}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}100%{box-shadow:0 0 0 9px rgba(16,185,129,0)}}
-.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin-top:14px;}
-.grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px;margin:6px 0 16px;}
-.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:12px;}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin-top:12px;align-items:start;}
-.grid1{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px;}
-.card{position:relative;overflow:hidden;background:__CARD__;border:1px solid __BORDER__;border-radius:var(--r);
-  padding:14px 16px;box-shadow:var(--sh);transition:transform .15s ease,box-shadow .15s ease;}
-.card:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(16,38,30,.05),0 14px 28px -10px rgba(16,38,30,.2);}
-.card::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;
-  background:linear-gradient(90deg,__ACCENT__,var(--acc2));opacity:.85;}
-.card .k{font-size:.65rem;text-transform:uppercase;letter-spacing:.09em;color:__MUTED__;font-weight:600;}
-.card .v{font-size:clamp(1.25rem,1.1rem + .9vw,1.7rem);font-weight:650;color:__TEXT__;margin-top:4px;line-height:1.15;
-  overflow-wrap:anywhere;font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
-.card .v.sm{font-size:1rem;letter-spacing:-.005em;}
-.card .v.ok{color:__MUTED__;font-weight:500;}
-.card .d{font-size:.8rem;color:__TEXT__;margin-top:7px;line-height:1.55;overflow-wrap:anywhere;}
-.card .d b{color:__MUTED__;font-weight:600;}
-.card.alert{border-left:4px solid #ef4444;}
-.card.alert::before{background:linear-gradient(90deg,#ef4444,#f59e0b);}
-.mt{width:100%;border-collapse:separate;border-spacing:0;font-size:.8rem;margin-top:10px;}
-.mt th{text-align:left;font-size:.63rem;text-transform:uppercase;letter-spacing:.08em;color:__MUTED__;
-  font-weight:600;padding:6px 12px 8px 0;border-bottom:1px solid __BORDER__;position:sticky;top:0;background:__CARD__;}
-.mt td{padding:8px 12px 8px 0;color:__TEXT__;border-bottom:1px solid __BORDER__;font-variant-numeric:tabular-nums;white-space:nowrap;}
-.mt tr:hover td{background:__SOFT__;}
-.mt tr:last-child td{border-bottom:none;}
-.mt .dot,.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;}
-.mt td .wrap{white-space:normal;display:inline-block;min-width:240px;}
-.tblwrap{max-height:260px;overflow:auto;border-radius:10px;}
-.tblwrap::-webkit-scrollbar{width:6px;height:6px}.tblwrap::-webkit-scrollbar-thumb{background:__BORDER__;border-radius:9px}
-.verdict{background:linear-gradient(90deg,rgba(16,185,129,.10),__CARD__ 55%);border:1px solid __BORDER__;
-  border-left:4px solid #10b981;border-radius:var(--r);padding:14px 18px;margin:8px 0 4px;box-shadow:var(--sh);}
-.verdict.warn{border-left-color:#f59e0b;background:linear-gradient(90deg,rgba(245,158,11,.12),__CARD__ 55%);}
-.verdict.bad{border-left-color:#ef4444;background:linear-gradient(90deg,rgba(239,68,68,.10),__CARD__ 55%);}
-.verdict b{color:__TEXT__;font-size:.98rem;font-weight:650;}
-.verdict .d{color:__MUTED__;font-size:.84rem;margin-top:4px;line-height:1.55;}
-.rec{font-size:.76rem;color:__MUTED__;line-height:1.55;margin-top:6px;padding:6px 10px;
-  border-left:3px solid __ACCENT__;background:__SOFT__;border-radius:0 8px 8px 0;}
-.rec b{color:__TEXT__;font-weight:600;}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
-.chip{background:__CARD__;border:1px solid __BORDER__;border-radius:999px;padding:6px 13px;font-size:.77rem;
-  color:__TEXT__;max-width:100%;overflow-wrap:anywhere;box-shadow:0 1px 2px rgba(16,38,30,.04);}
-.chip b{color:__MUTED__;font-weight:600;margin-right:7px;font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;}
-.empty{background:radial-gradient(600px 300px at 50% 0%,#12303f,#0b1a24);border:1px dashed rgba(255,255,255,.18);
-  border-radius:var(--r);color:#a9bfcb;display:flex;align-items:center;justify-content:center;min-height:clamp(220px,40vw,380px);
-  text-align:center;padding:2rem;font-size:.92rem;line-height:1.6;}
-.sev{display:inline-block;padding:2px 11px;border-radius:999px;font-size:.7rem;font-weight:700;letter-spacing:.03em;}
-.sev.Critical{background:#fde2e2;color:#b42318;}
-.sev.Warning{background:#fff1d6;color:#a15c00;}
-.alertcard{background:__CARD__;border:1px solid __BORDER__;border-left:4px solid #f59e0b;border-radius:14px;
-  padding:12px 16px;margin-bottom:10px;box-shadow:var(--sh);}
-.alertcard.Critical{border-left-color:#ef4444;}
-.alertcard .ttl2{color:__TEXT__;font-size:.95rem;font-weight:650;margin-top:7px;}
-.alertcard .m{color:__TEXT__;font-size:.88rem;margin-top:4px;}
-.alertcard .t{color:__MUTED__;font-size:.74rem;}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.6rem;font-weight:700;
-  letter-spacing:.07em;color:#fff;margin-left:8px;vertical-align:middle;}
-.mstat{font-weight:600;}.mstat.alert{color:#b42318;}.mstat.ok{color:#10b981;}
-.legend{display:flex;gap:8px 10px;flex-wrap:wrap;margin:10px 0 2px;font-size:.74rem;color:__MUTED__;}
-.legend span{background:__CARD__;border:1px solid __BORDER__;border-radius:999px;padding:4px 11px;}
-.legend span i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;}
-.rulebox{background:__CARD__;border:1px solid __BORDER__;border-left:4px solid __ACCENT__;border-radius:14px;
-  padding:14px 18px;margin-bottom:14px;box-shadow:var(--sh);font-size:.86rem;line-height:1.6;color:__TEXT__;}
-[data-testid="stMain"] img{border-radius:var(--r);box-shadow:var(--sh);}
-[data-testid="stMain"] h3{font-size:1rem !important;font-weight:650 !important;color:__TEXT__;letter-spacing:-.01em;}
-[data-testid="stMain"] button{border-radius:12px;border:1px solid __BORDER__;box-shadow:var(--sh);
-  background:__CARD__;transition:transform .15s ease,border-color .15s ease;}
-[data-testid="stMain"] button:hover{border-color:__ACCENT__;transform:translateY(-1px);}
-[data-testid="stMain"] button p{font-size:.85rem;font-weight:500;color:__TEXT__;}
-[data-testid="stTabs"] [data-baseweb="tab"]{font-weight:600;}
-[data-testid="stTabs"] [data-baseweb="tab-highlight"]{background:__ACCENT__;}
-.st-key-mbar{margin:-.2rem 0 .6rem;}
-.st-key-mbar [data-testid="stHorizontalBlock"]{flex-direction:row !important;flex-wrap:nowrap !important;gap:.5rem;}
-.st-key-mbar [data-testid="stColumn"],.st-key-mbar [data-testid="column"]{min-width:0 !important;flex:1 1 0 !important;width:auto !important;}
-.st-key-m_start button{background:linear-gradient(135deg,__ACCENT__,var(--acc2)) !important;border-color:transparent !important;}
-.st-key-m_start button p{color:#fff !important;font-weight:600;}
-.st-key-m_stop button:not(:disabled) p{color:#b42318 !important;}
-.st-key-mbar button:disabled{opacity:.45;}
-@media(min-width:992px){.st-key-mbar{display:none;}}
-@media(min-width:1700px){.stApp{font-size:16px;}.block-container{max-width:1800px;}}
-@media(max-width:991px){
-  .block-container{padding:3.4rem .9rem 2rem;}
-  .topbar h1{font-size:.92rem;}
+
+:root {
+  --r: 12px;
 }
-@media(max-width:700px){
-  .grid4,.grid5{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
-  .grid3{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
-  .grid3 .card:last-child,.grid5 .card:last-child{grid-column:1 / -1;}
-  .grid2{grid-template-columns:1fr;gap:8px;}
-  .mt td{white-space:normal;}.mt td .wrap{min-width:140px;}
-  .card{padding:11px 12px;}.card .v.sm{font-size:.9rem;}
-  .topbar{padding:10px 12px;gap:8px;}.topbar .logo{width:40px;height:40px;border-radius:11px;}
-  .topbar h1{font-size:.8rem;}.topbar .sub{font-size:.7rem;}
-  .pill{padding:4px 10px;font-size:.7rem;}.chip{font-size:.72rem;padding:5px 10px;}
-  .empty{padding:1.2rem;font-size:.85rem;}.legend{font-size:.7rem;}
-  .verdict{padding:12px 14px;}
+
+.stApp {
+  background: __MAIN__;
+  font-size: 14px;
 }
-@media(max-width:380px){
-  .grid4,.grid5,.grid3{grid-template-columns:1fr;}
-  .topbar .ttl{gap:8px;}
+.stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3,
+.stApp input, .stApp textarea, .stApp button p, .stApp td, .stApp th {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
-@media(pointer:coarse){
-  [data-testid="stMain"] button,section[data-testid="stSidebar"] button{min-height:2.8rem;}
-  .card:hover,[data-testid="stMain"] button:hover{transform:none;}
+
+header[data-testid="stHeader"] { background: transparent; }
+#MainMenu, footer { visibility: hidden; }
+[data-testid="stStatusWidget"], [data-testid="stAppDeployButton"], .stDeployButton { display: none !important; }
+.block-container { padding: 1.2rem clamp(1rem, 2.5vw, 2rem) 2.5rem; max-width: 1380px; }
+
+/* Minimalist Sidebar */
+section[data-testid="stSidebar"], section[data-testid="stSidebar"] > div {
+  background: __SIDE__;
+  border-right: 1px solid __BORDER__;
 }
-@media(max-height:480px) and (orientation:landscape){.block-container{padding-top:2.6rem;}.empty{min-height:180px;}}
-@supports(padding:max(0px)){.block-container{padding-left:max(.9rem,env(safe-area-inset-left));padding-right:max(.9rem,env(safe-area-inset-right));padding-bottom:max(2rem,env(safe-area-inset-bottom));}}
-@media(prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;}}
+section[data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
+section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] { background: transparent; }
+section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] span, section[data-testid="stSidebar"] small {
+  color: __SIDE_TEXT__;
+}
+
+.sb-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  margin-bottom: 12px;
+}
+.sb-brand img {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  object-fit: cover;
+  flex: none;
+}
+.sb-brand-title {
+  font-size: 0.78rem;
+  font-weight: 650;
+  line-height: 1.25;
+  color: __SIDE_TEXT__;
+}
+.sb-brand-sub {
+  font-size: 0.7rem;
+  font-style: italic;
+  color: __SIDE_MUTED__;
+  margin-top: 2px;
+}
+
+section[data-testid="stSidebar"] [data-baseweb="select"] > div {
+  background: rgba(255, 255, 255, 0.92);
+  border-radius: 9px;
+  border: 1px solid __BORDER__;
+  min-height: 36px;
+}
+section[data-testid="stSidebar"] [data-baseweb="select"] * {
+  color: #0f172a !important;
+  font-size: 0.8rem !important;
+}
+
+.sb-menu-lbl {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: __SIDE_MUTED__;
+  margin: 16px 0 8px 4px;
+}
+
+.st-key-nav button {
+  justify-content: flex-start;
+  border: none;
+  background: transparent;
+  border-radius: 9px;
+  min-height: 2.35rem;
+  margin-bottom: 2px;
+  box-shadow: none;
+}
+.st-key-nav button:hover {
+  background: rgba(148, 163, 184, 0.14);
+}
+.st-key-nav button[kind="primary"],
+.st-key-nav button[data-testid="stBaseButton-primary"] {
+  background: __SOFT__;
+  border-left: 3px solid __ACCENT__;
+}
+.st-key-nav button[kind="primary"] p,
+.st-key-nav button[data-testid="stBaseButton-primary"] p {
+  color: __ACCENT__ !important;
+  font-weight: 600;
+}
+
+/* Main Content Minimalist Frame */
+.dash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.dash-header h2 {
+  font-size: 1.15rem !important;
+  font-weight: 650 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: __TEXT__;
+  letter-spacing: -0.015em;
+}
+.status-tag {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  color: __MUTED__;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-tag i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #94a3b8;
+  display: inline-block;
+}
+.status-tag.running i { background: #10b981; }
+.status-tag.paused i { background: #f59e0b; }
+.status-tag.completed i { background: __ACCENT__; }
+
+/* Video Container & Date/Time Bar */
+.empty-video {
+  background: #0f172a;
+  border: 1px dashed #334155;
+  border-radius: var(--r);
+  color: #94a3b8;
+  min-height: 300px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 2rem;
+  font-size: 0.9rem;
+}
+[data-testid="stMain"] img {
+  border-radius: var(--r);
+  border: 1px solid __BORDER__;
+}
+
+.dt-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  border-radius: 9px;
+  padding: 7px 14px;
+  margin: 8px 0 10px;
+  font-size: 0.78rem;
+  color: __MUTED__;
+  font-variant-numeric: tabular-nums;
+}
+.dt-bar b {
+  color: __TEXT__;
+  font-weight: 600;
+}
+
+/* Action Buttons Bar (Feeding | Upload | Start | Stop) */
+[data-testid="stMain"] button,
+[data-testid="stMain"] [data-testid="stPopover"] > button {
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  border-radius: 9px;
+  min-height: 2.45rem;
+  box-shadow: none;
+  transition: all 0.15s ease;
+}
+[data-testid="stMain"] button:hover {
+  border-color: __ACCENT__;
+}
+[data-testid="stMain"] button p {
+  font-size: 0.83rem;
+  font-weight: 500;
+  color: __TEXT__;
+}
+.st-key-btn_start button {
+  background: __ACCENT__ !important;
+  border-color: __ACCENT__ !important;
+}
+.st-key-btn_start button p {
+  color: #ffffff !important;
+  font-weight: 600;
+}
+.st-key-btn_stop button:not(:disabled) {
+  border-color: #fecaca !important;
+  background: #fef2f2 !important;
+}
+.st-key-btn_stop button:not(:disabled) p {
+  color: #dc2626 !important;
+  font-weight: 600;
+}
+.st-key-btn_feed_on button {
+  background: __SOFT__ !important;
+  border-color: __ACCENT__ !important;
+}
+.st-key-btn_feed_on button p {
+  color: __ACCENT__ !important;
+  font-weight: 600;
+}
+
+/* Minimalist KPI Grid (Fish | Active | Inactive | School Cohesion) */
+.m-grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.m-grid3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 2fr;
+  gap: 10px;
+  margin-top: 10px;
+}
+.m-card {
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  border-radius: var(--r);
+  padding: 12px 14px;
+}
+.m-card .k {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: __MUTED__;
+}
+.m-card .v {
+  font-size: 1.45rem;
+  font-weight: 650;
+  color: __TEXT__;
+  margin-top: 4px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Live Alert Box beside FPS & Unique ID */
+.live-alert-box {
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  border-radius: var(--r);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.live-alert-box.active {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  border-left: 4px solid #ef4444;
+}
+.live-alert-box .k {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: __MUTED__;
+}
+.live-alert-box.active .k {
+  color: #dc2626;
+}
+.live-alert-box .msg {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: __TEXT__;
+  margin-top: 4px;
+}
+.live-alert-box.active .msg {
+  color: #991b1b;
+}
+
+/* Minimalist Table (IDs | Pattern | Behavior | Speed | Status) */
+.m-panel {
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  border-radius: var(--r);
+  padding: 14px 16px;
+  margin-top: 10px;
+}
+.m-panel-title {
+  font-size: 0.74rem;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: __MUTED__;
+  margin-bottom: 8px;
+}
+.m-tbl-wrap {
+  max-height: 260px;
+  overflow: auto;
+}
+.m-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.m-tbl th {
+  text-align: left;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: __MUTED__;
+  padding: 8px 10px;
+  border-bottom: 1px solid __BORDER__;
+  background: __CARD__;
+  position: sticky;
+  top: 0;
+}
+.m-tbl td {
+  padding: 9px 10px;
+  border-bottom: 1px solid __BORDER__;
+  color: __TEXT__;
+  font-variant-numeric: tabular-nums;
+}
+.m-tbl tr:last-child td { border-bottom: none; }
+.m-tbl tr:hover td { background: __MAIN__; }
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 7px;
+}
+.pill-ok {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #ecfdf5;
+  color: #059669;
+}
+.pill-bad {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+/* Overall Summary Box */
+.verdict-strip {
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: __SOFT__;
+  border-left: 3px solid __ACCENT__;
+  margin-bottom: 10px;
+  font-size: 0.85rem;
+}
+.verdict-strip.warn {
+  background: #fffbeb;
+  border-left-color: #f59e0b;
+}
+.verdict-strip.bad {
+  background: #fef2f2;
+  border-left-color: #ef4444;
+}
+.verdict-strip b { color: __TEXT__; }
+.verdict-strip .sub { color: __MUTED__; font-size: 0.8rem; margin-top: 3px; }
+
+/* Alert Cards on Alert Page */
+.alertcard {
+  background: __CARD__;
+  border: 1px solid __BORDER__;
+  border-left: 4px solid #f59e0b;
+  border-radius: var(--r);
+  padding: 12px 16px;
+  margin-bottom: 10px;
+}
+.alertcard.Critical { border-left-color: #ef4444; }
+.sev {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 650;
+}
+.sev.Critical { background: #fee2e2; color: #b91c1c; }
+.sev.Warning { background: #fef3c7; color: #b45309; }
+
+@media (max-width: 820px) {
+  .m-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .m-grid3 { grid-template-columns: 1fr; }
+}
 </style>
 """
-
 
 def inject_css():
     th = THEMES[st.session_state.theme]
@@ -1883,337 +1920,306 @@ def inject_css():
         css = css.replace(f"__{key.upper()}__", val)
     st.markdown(css, unsafe_allow_html=True)
 
-
-def section(label: str):
-    st.markdown(f'<div class="sec">{label}</div>', unsafe_allow_html=True)
-
-
 # ----------------------------------------------------------------------------
-# Sidebar
+# Minimalist Sidebar (Matches Sketch: Logo + Title, Themes | Language, Menu)
 # ----------------------------------------------------------------------------
 def sidebar():
     ss = st.session_state
     with st.sidebar:
         st.markdown(
-            f'<div class="brand"><img src="{logo_uri()}" alt="logo">'
-            f'<div>{APP_TITLE}<small>{T("app_subtitle")}</small></div></div>',
-            unsafe_allow_html=True)
-        st.selectbox(T("theme"), list(THEMES), key="theme", label_visibility="collapsed")
-        st.selectbox(T("language"), LANGS, key="lang", label_visibility="collapsed")
-        section(T("navigation"))
+            f'<div class="sb-brand">'
+            f'<img src="{logo_uri()}" alt="Logo">'
+            f'<div><div class="sb-brand-title">{APP_TITLE}</div>'
+            f'<div class="sb-brand-sub">{T("app_subtitle")}</div></div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        c1, c2 = st.columns(2)
+        with c1:
+            st.selectbox(T("theme"), list(THEMES), key="theme", label_visibility="collapsed")
+        with c2:
+            st.selectbox(T("language"), LANGS, key="lang", label_visibility="collapsed")
+
+        st.markdown(f'<div class="sb-menu-lbl">{T("navigation")}</div>', unsafe_allow_html=True)
         with st.container(key="nav"):
             for name, icon in NAV:
-                st.button(T("nav_" + name), key=f"nav_{name}", icon=icon,
-                          type="primary" if ss.page == name else "secondary",
-                          on_click=go_page, args=(name,), **WIDE)
-        section(T("monitoring"))
-        c1, c2 = st.columns(2)
-        with c1:
-            st.button(T("start"), key="btn_start", icon=":material/play_arrow:",
-                      type="primary", disabled=ss.running or not ss.video_path,
-                      on_click=on_start, **WIDE)
-        with c2:
-            st.button(T("stop"), key="btn_stop", icon=":material/stop:",
-                      disabled=not ss.running, on_click=on_stop, **WIDE)
-        st.button(T("reset"), key="btn_reset", icon=":material/restart_alt:",
-                  disabled=ss.running or not ss.video_path, on_click=on_reset, **WIDE)
-        section(T("critical_alerts"))
-        st.toggle(T("vibrate"), key="vibrate")
-        st.toggle(T("sound"), key="sound")
-        section(T("video_source"))
-        st.file_uploader("Video source", type=VIDEO_TYPES, key="uploader",
-                         label_visibility="collapsed")
-
+                st.button(
+                    T("nav_" + name),
+                    key=f"nav_{name}",
+                    icon=icon,
+                    type="primary" if ss.page == name else "secondary",
+                    on_click=go_page,
+                    args=(name,),
+                    **WIDE,
+                )
 
 # ----------------------------------------------------------------------------
-# Pages
+# Helpers for Minimalist Dashboard Components
 # ----------------------------------------------------------------------------
-def header(title: str):
+def page_header(title: str):
     status = current_status()
     cls = status.lower() if status in ("Running", "Paused", "Completed") else ""
-    logo = logo_uri(THEMES[st.session_state.theme]["accent"])
     st.markdown(
-        f'<div class="topbar"><div class="ttl">'
-        f'<img class="logo" src="{logo}" alt="Milkfish logo">'
-        f'<div><h1>{APP_TITLE}</h1>'
-        f'<div class="sub"><i>{T("app_subtitle")}</i> &middot; {T("nav_" + title)}</div>'
-        f'</div></div>'
-        f'<div class="pill {cls}"><i></i>{status_label(status)}</div></div>',
-        unsafe_allow_html=True)
+        f'<div class="dash-header">'
+        f'<h2>{T("nav_" + title)}</h2>'
+        f'<span class="status-tag {cls}"><i></i>{status_label(status)}</span>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
 
+def datetime_bar_html(A: Analysis, info) -> str:
+    now_str = datetime.now().strftime("%Y-%m-%d  %I:%M:%S %p")
+    vid_t = fmt_t(A.timeline[-1]["time_s"]) if A.timeline else "00:00:00"
+    dur_t = fmt_t(info["duration"]) if info else "00:00:00"
+    fname = info["name"] if info else "—"
+    return (
+        f'<div class="dt-bar">'
+        f'<span><b>Date & Time:</b> {now_str}</span>'
+        f'<span><b>Video:</b> {fname} ({vid_t} / {dur_t})</span>'
+        f'</div>'
+    )
 
-def quick_controls():
-    ss = st.session_state
-    with st.container(key="mbar"):
-        c1, c2 = st.columns(2)
-        with c1:
-            st.button(T("start"), key="m_start", icon=":material/play_arrow:",
-                      disabled=ss.running or not ss.video_path, on_click=on_start, **WIDE)
-        with c2:
-            st.button(T("stop"), key="m_stop", icon=":material/stop:",
-                      disabled=not ss.running, on_click=on_stop, **WIDE)
-
-
-def card(k, v, small=False, sub=""):
-    s = f'<div class="d">{sub}</div>' if sub else ""
-    return (f'<div class="card"><div class="k">{k}</div>'
-            f'<div class="v{" sm" if small else ""}">{v}</div>{s}</div>')
-
-
-def mini_table(headers, rows) -> str:
-    th = "".join(f"<th>{h}</th>" for h in headers)
-    body = "".join("<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows)
-    return f'<table class="mt"><thead><tr>{th}</tr></thead><tbody>{body}</tbody></table>'
-
-
-def beh_dot(b: str) -> str:
-    return f'<span class="dot" style="background:{BEH_HEX[b]}"></span>{beh(b)}'
-
-
-def state_badge(b: str) -> str:
-    return (f'<span class="dot" style="background:{BEH_HEX[b]}"></span>{beh(b)}'
-            f'<span class="badge" style="background:{BEH_HEX[b]}">{T(BADGE_KEY[b])}</span>')
-
-
-def unusual_log_html(A: Analysis) -> str:
-    n = len(A.events)
-    head = f'{T("k_unusual_log")} &middot; {n} {T("ev_events")}'
-    if not n:
-        return (f'<div class="card"><div class="k">{head}</div>'
-                f'<div class="v sm ok">{T("no_unusual")}</div></div>')
-    t_now = A.timeline[-1]["time_s"] if A.timeline else 0.0
-    rows = []
-    for e in reversed(A.events):
-        live = t_now - e["t1"] <= 3.0
-        status = (f'<span class="dot" style="background:#ef4444"></span>{T("ev_ongoing")}'
-                  if live else
-                  f'<span class="dot" style="background:#9aa7b0"></span>{T("ev_ended")}')
-        span = fmt_t(e["t0"]) if int(e["t0"]) == int(e["t1"]) else f'{fmt_t(e["t0"])} - {fmt_t(e["t1"])}'
-        name = T(REASON_KEYS[e["reason"]]) if e["reason"] in REASON_KEYS else e["reason"]
-        ids = sorted(e["ids"])
-        id_txt = ", ".join(f"#{i}" for i in ids[:10]) + (" ..." if len(ids) > 10 else "")
-        rec = rec_steps(e["reason"]) if e["reason"] in REC_KEYS else ""
-        rows.append([span, status, f'<span class="wrap" style="min-width:170px">{name}</span>',
-                     id_txt, f'<span class="wrap">{rec}</span>'])
-    table = ('<div class="tblwrap" style="max-height:340px">' + mini_table(
-        [T("ac_video_time"), T("ev_status"), T("col_reason"), T("col_ids"), T("rec_label")],
-        rows) + "</div>")
-    return f'<div class="card alert"><div class="k">{head}</div>{table}</div>'
-
-
-def monitor_card_html(A: Analysis) -> str:
-    if not A.monitor:
-        return ""
-    active_kinds = {
-        "f_weak", "f_broken", "f_erratic", "f_gasp", "f_bc", "f_spiral"
-    } if A.feed_mode else {
-        "erratic", "spiral", "weak", "gasp", "break", "corner", "jerky"
-    }
-    rows = []
-    for kind, active_dev, (fk, fkw) in A.monitor:
-        if kind not in active_kinds and not active_dev:
-            continue
-        live_txt = T(fk, **fkw)
-        if active_dev:
-            stt = f'<span class="mstat alert">{T("mon_alert")}</span>'
-        else:
-            stt = f'<span class="mstat ok">{T("mon_ok")}</span>'
-        name = T("at_" + kind)
-        rows.append([f'<span class="wrap" style="min-width:170px">{name}</span>',
-                     f'<span class="wrap" style="min-width:140px">{live_txt}</span>', stt])
-    table = ('<div class="tblwrap" style="max-height:290px">' + mini_table(
-        [T("mon_state"), T("mon_live"), T("mon_status")], rows) + "</div>")
-    return f'<div class="card"><div class="k">{T("k_monitor")}</div>{table}</div>'
-
-
-def notes_card_html(A: Analysis) -> str:
-    if not A.notes:
-        return (f'<div class="card"><div class="k">{T("k_notes")}</div>'
-                f'<div class="v sm ok">{T("no_notes")}</div></div>')
-    lines = "".join(f'<div class="d"><b>{n["video_time"]}</b> {T(n["key"], **n["kw"])}</div>'
-                    for n in reversed(A.notes[-8:]))
-    return f'<div class="card"><div class="k">{T("k_notes")}</div>{lines}</div>'
-
-
-def live_cards_html(A: Analysis) -> str:
+def live_metrics_html(A: Analysis, info) -> str:
     last = A.timeline[-1] if A.timeline else None
-    cur = last["fish_count"] if last else "-"
-    pend = last.get("pending", 0) if last else 0
-    sub = f'{pend} {T("k_pending")}' if pend else ""
-    spd = f'{last["mean_speed_bls"]:.2f} BL/s' if last else "-"
-    gst = state_badge(last["state"]) if last else "-"
-    act = last["active"] if last else "-"
-    ina = last["inactive"] if last else "-"
-    coh = f'{last["cohesion"]:.0f}%' if last else "-"
-    return ('<div class="grid4">'
-            + card(T("k_fish_detected"), cur, sub=sub) + card(T("k_active"), act)
-            + card(T("k_inactive"), ina) + card(T("k_cohesion"), coh)
-            + '</div><div class="grid3">'
-            + card(T("k_unique_ids"), len(A.tracks)) + card(T("k_avg_speed"), spd)
-            + card(T("k_state"), gst, True)
-            + '</div><div class="grid2">' + monitor_card_html(A) + notes_card_html(A)
-            + '</div><div class="grid1">' + unusual_log_html(A)
-            + "</div>")
+    fish_n = last["fish_count"] if last else "0"
+    act_n = last["active"] if last else "0"
+    inact_n = last["inactive"] if last else "0"
+    coh_txt = f'{last["cohesion"]:.0f}%' if last else "0%"
+    fps_txt = f'{info["fps"]:.1f}' if info else "—"
+    uid_n = len(A.tracks)
 
+    # Active abnormal alert check
+    active_reasons = []
+    if A.monitor:
+        for kind, is_dev, _ in A.monitor:
+            if is_dev:
+                active_reasons.append(T("at_" + kind))
 
-def info_chips_html(info) -> str:
-    if not info:
-        return ""
-    items = [(T("chip_file"), info["name"]),
-             (T("chip_resolution"), f'{info["width"]} x {info["height"]}'),
-             (T("chip_fps"), f'{info["fps"]:.2f} fps'),
-             (T("chip_duration"), fmt_t(info["duration"])),
-             (T("chip_size"), f'{info["size_mb"]:.1f} MB'),
-             (T("chip_status"), status_label(current_status()))]
-    return '<div class="chips">' + "".join(
-        f'<div class="chip"><b>{k}</b>{v}</div>' for k, v in items) + "</div>"
+    if active_reasons:
+        alert_cls = "live-alert-box active"
+        alert_title_txt = f"ALERT! ({len(active_reasons)})"
+        alert_msg = " · ".join(active_reasons)
+    else:
+        alert_cls = "live-alert-box"
+        alert_title_txt = T("k_live_alert")
+        alert_msg = T("alert_clear")
 
+    row1 = (
+        f'<div class="m-grid4">'
+        f'<div class="m-card"><div class="k">{T("k_fish")}</div><div class="v">{fish_n}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_active")}</div><div class="v">{act_n}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_inactive")}</div><div class="v">{inact_n}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_cohesion")}</div><div class="v">{coh_txt}</div></div>'
+        f'</div>'
+    )
+    row2 = (
+        f'<div class="m-grid3">'
+        f'<div class="m-card"><div class="k">{T("k_fps")}</div><div class="v">{fps_txt}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_unique_id")}</div><div class="v">{uid_n}</div></div>'
+        f'<div class="{alert_cls}"><div class="k">{alert_title_txt}</div><div class="msg">{alert_msg}</div></div>'
+        f'</div>'
+    )
+    return row1 + row2
 
-def legend_html() -> str:
-    return '<div class="legend">' + "".join(
-        f'<span><i style="background:{BEH_HEX[b]}"></i>{beh(b)}</span>'
-        for b in SHOWN) + "</div>"
+def live_table_html(A: Analysis) -> str:
+    if not A.live_fish:
+        return (
+            f'<div class="m-panel">'
+            f'<div class="m-panel-title">{T("col_ids")} &middot; {T("col_pattern")} &middot; {T("col_behavior")}</div>'
+            f'<div style="color:#64748b;font-size:0.84rem;">{T("no_tracks")}</div>'
+            f'</div>'
+        )
 
-
-def show_frame(ui_video, rgb):
-    ui_video.image(rgb, channels="RGB", output_format="JPEG", **WIDE)
-
-
-def summary_pattern_card_html(A: Analysis) -> str:
-    dirs = Counter(r["direction"] for r in A.timeline
-                   if r.get("direction") not in (None, "-"))
-    dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
-    ptxt = pat(dom_p) if dom_p != "-" else "-"
-    dtxt = T(dirs.most_common(1)[0][0]) if dirs else "-"
     rows = []
-    for t in sorted(A.tracks.values(), key=lambda x: x.id):
-        if not t.n:
-            continue
-        dk = t.dir_counts.most_common(1)[0][0] if t.dir_counts else "dir_still"
-        dl = top_beh(t.counts)
-        rows.append([f"#{t.id}", T(dk), f"{t.sum_speed / max(t.n, 1):.1f}", beh_dot(dl)])
-    table = ('<div class="tblwrap">' + mini_table(
-        [T("col_id"), T("k_direction"), T("col_speed"), T("col_behavior")], rows)
-        + "</div>") if rows else ""
-    return (f'<div class="card"><div class="k">{T("k_pattern")}</div>'
-            f'<div class="v sm">{ptxt}</div>'
-            f'<div class="d"><b>{T("k_direction")}:</b> {dtxt}</div>{table}</div>')
+    for tid, dkey, spd, label, reason in A.live_fish:
+        id_str = f"{tid:02d}"
+        dir_str = T(dkey)
+        beh_str = f'<span class="dot" style="background:{BEH_HEX[label]}"></span>{beh(label)}'
+        spd_str = f"{spd:.2f} BL/s"
+        if label == UNUSUAL:
+            r_short = SHORT_REASON.get(reason, "Abnormal")
+            st_html = f'<span class="pill-bad">{r_short}</span>'
+        else:
+            st_html = f'<span class="pill-ok">Normal</span>'
+        rows.append(
+            f"<tr><td><b>{id_str}</b></td><td>{dir_str}</td>"
+            f"<td>{beh_str}</td><td>{spd_str}</td><td>{st_html}</td></tr>"
+        )
 
+    return (
+        f'<div class="m-panel">'
+        f'<div class="m-tbl-wrap">'
+        f'<table class="m-tbl">'
+        f'<thead><tr>'
+        f'<th>{T("col_ids")}</th>'
+        f'<th>{T("col_pattern")}</th>'
+        f'<th>{T("col_behavior")}</th>'
+        f'<th>{T("col_spd")}</th>'
+        f'<th>{T("col_status")}</th>'
+        f'</tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody>'
+        f'</table></div></div>'
+    )
 
-def render_summary(A: Analysis, partial: bool = False):
+def overall_summary_html(A: Analysis, partial: bool = False) -> str:
+    title = T("sum_title") + (f" ({T('sum_partial')})" if partial else "")
+    if not A.timeline:
+        return (
+            f'<div class="m-panel">'
+            f'<div class="m-panel-title">{title}</div>'
+            f'<div style="color:#64748b;font-size:0.84rem;">{T("sum_empty")}</div>'
+            f'</div>'
+        )
+
     df = pd.DataFrame(A.timeline)
     tot = sum(A.behavior_counts[b] for b in SHOWN) or 1
     share = {b: 100.0 * A.behavior_counts[b] / tot for b in SHOWN}
     n_c = sum(1 for a in A.alerts if a["severity"] == "Critical")
-    n_w = len(A.alerts) - n_c
+
     if n_c or share[UNUSUAL] >= 10:
         vk, cls = "sum_v_attn", "bad"
     elif A.alerts or share[UNUSUAL] >= 3:
         vk, cls = "sum_v_watch", "warn"
     else:
-        vk, cls = "sum_v_ok", "good"
+        vk, cls = "sum_v_ok", ""
+
     dom_b = max(SHOWN, key=lambda b: A.behavior_counts[b])
     dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
     dur = fmt_t(df["time_s"].max())
     active_pct = 100.0 * df["active"].sum() / max(int(df["tracked"].sum()), 1)
-    text = T("sum_text", dur=dur, beh=beh(dom_b), pct=f"{share[dom_b]:.0f}",
-             pat=pat(dom_p), alerts=len(A.alerts))
-    by_type = Counter(a.get("type", "gasp") for a in A.alerts)
-
-    def ids_txt(ids):
-        ids = sorted(ids)
-        return ", ".join(f"#{i}" for i in ids[:10]) + (" ..." if len(ids) > 10 else "")
-
-    def wrap(x):
-        return f'<span class="wrap">{x}</span>'
+    summary_line = T("sum_text", dur=dur, beh=beh(dom_b), pct=f"{share[dom_b]:.0f}",
+                     pat=pat(dom_p), alerts=len(A.alerts))
 
     agg = {}
     for t in A.tracks.values():
         for r in t.reason_counts:
             agg.setdefault(r, []).append(t.id)
-    rrows = [[T(REASON_KEYS[r]) if r in REASON_KEYS else r,
-              len(ids) if ids else "-", ids_txt(ids) if ids else "",
-              wrap(rec_steps(r) if r in REC_KEYS else "")]
-             for r, ids in sorted(agg.items(), key=lambda kv: -len(kv[1]))]
-    none_row = [[T("sum_none"), "", "", ""]]
-    brows = [[beh_dot(b), f"{share[b]:.1f}"] for b in SHOWN]
-    prows = [[pat(p), f"{100.0 * A.pattern_counts[p] / max(sum(A.pattern_counts.values()), 1):.1f}"]
-             for p in PATTERNS if A.pattern_counts[p]] or [["-", ""]]
-    arows = [[T("at_" + k), by_type[k]] for k in KINDS if by_type[k] or k in (
-        ("f_weak", "f_broken", "f_erratic", "f_gasp", "f_bc", "f_spiral")
-        if A.feed_seen else
-        ("erratic", "spiral", "weak", "gasp", "break", "corner", "jerky")
-    )]
 
-    def box(title, table):
-        return (f'<div class="card"><div class="k">{title}</div>'
-                f'<div class="tblwrap">{table}</div></div>')
+    rec_rows = []
+    for r, ids in sorted(agg.items(), key=lambda kv: -len(kv[1])):
+        r_name = T(REASON_KEYS[r]) if r in REASON_KEYS else r
+        r_steps = rec_steps(r) if r in REC_KEYS else ""
+        rec_rows.append(f"<tr><td><b>{r_name}</b></td><td>{len(ids)}</td><td>{r_steps}</td></tr>")
 
-    st.subheader(T("sum_title") + (f" ({T('sum_partial')})" if partial else ""))
-    st.markdown(
-        f'<div class="verdict {cls}"><b>{T(vk)}</b><div class="d">{text}</div></div>'
-        '<div class="grid4">'
-        + card(T("sum_duration"), dur)
-        + card(T("sum_est_fish"), int(df["fish_count"].median()))
-        + card(T("peak_count"), A.peak)
-        + card(T("k_avg_speed"), f'{df["mean_speed_bls"].mean():.2f} BL/s')
-        + '</div><div class="grid4">'
-        + card(T("k_cohesion"), f'{df["cohesion"].mean():.0f}%')
-        + card(T("sum_active_pct"), f"{active_pct:.0f}%")
-        + card(T("al_total"), f"{len(A.alerts)} ({n_c} / {n_w})")
-        + card(T("sum_events"), len(A.events))
-        + '</div><div class="grid2">'
-        + box(T("sub_beh_dist"), mini_table([T("col_behavior"), T("share_pct")], brows))
-        + box(T("sub_pattern"), mini_table([T("col_pattern"), T("share_pct")], prows))
-        + '</div><div class="grid1">'
-        + box(T("sum_alert_types"), mini_table([T("col_type"), T("col_count")], arows))
-        + box(T("sum_reasons"), mini_table(
-            [T("col_reason"), T("col_fish_n"), T("col_ids"), T("rec_label")],
-            rrows or none_row))
-        + "</div>", unsafe_allow_html=True)
-    st.markdown('<div class="grid1">' + summary_pattern_card_html(A) + notes_card_html(A)
-                + "</div>", unsafe_allow_html=True)
-    st.caption(T("sum_rec_note"))
+    rec_table = ""
+    if rec_rows:
+        rec_table = (
+            f'<table class="m-tbl" style="margin-top:8px;">'
+            f'<thead><tr><th>{T("col_reason")}</th><th>{T("col_fish_n")}</th><th>{T("rec_label")}</th></tr></thead>'
+            f'<tbody>{"".join(rec_rows)}</tbody></table>'
+        )
 
+    return (
+        f'<div class="m-panel">'
+        f'<div class="m-panel-title">{title}</div>'
+        f'<div class="verdict-strip {cls}">'
+        f'<b>{T(vk)}</b>'
+        f'<div class="sub">{summary_line}</div>'
+        f'</div>'
+        f'<div class="m-grid4">'
+        f'<div class="m-card"><div class="k">{T("sum_duration")}</div><div class="v" style="font-size:1.1rem;">{dur}</div></div>'
+        f'<div class="m-card"><div class="k">{T("sum_est_fish")}</div><div class="v" style="font-size:1.1rem;">{int(df["fish_count"].median())}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_avg_speed")}</div><div class="v" style="font-size:1.1rem;">{df["mean_speed_bls"].mean():.2f} BL/s</div></div>'
+        f'<div class="m-card"><div class="k">{T("sum_active_pct")}</div><div class="v" style="font-size:1.1rem;">{active_pct:.0f}%</div></div>'
+        f'</div>'
+        f'{rec_table}'
+        f'</div>'
+    )
 
+def show_frame(ui_video, rgb):
+    ui_video.image(rgb, channels="RGB", output_format="JPEG", **WIDE)
+
+# ----------------------------------------------------------------------------
+# Pages
+# ----------------------------------------------------------------------------
 def page_dashboard(cfg):
     ss = st.session_state
     A: Analysis = ss.A
     info = ss.video_info
-    header("Dashboard")
-    quick_controls()
+
+    page_header("Dashboard")
+
+    # 1. Live Video Frame
     ui_video = st.empty()
     ui_prog = st.empty()
-    st.button(T("feed_stop" if A.feed_mode else "feed_btn"), key="btn_feed",
-              icon=":material/restaurant:", on_click=on_feed,
-              disabled=not ss.video_path, **WIDE)
-    st.markdown(legend_html(), unsafe_allow_html=True)
-    st.markdown(info_chips_html(info), unsafe_allow_html=True)
-    ui_sum = st.empty()
-    ui_cards = st.empty()
-    ui_fx = st.empty()
+
+    # 2. Date & Time Bar directly under Video
+    ui_dt = st.empty()
+    ui_dt.markdown(datetime_bar_html(A, info), unsafe_allow_html=True)
+
+    # 3. 4-Button Action Bar: Feeding | Upload | Start | Stop
+    b1, b2, b3, b4 = st.columns(4)
+    with b1:
+        st.button(
+            T("feeding_on" if A.feed_mode else "feeding"),
+            key="btn_feed_on" if A.feed_mode else "btn_feed",
+            icon=":material/restaurant:",
+            on_click=on_feed,
+            disabled=not ss.video_path,
+            **WIDE,
+        )
+    with b2:
+        with st.popover(T("upload"), icon=":material/upload:", **WIDE):
+            st.file_uploader(
+                T("video_source"),
+                type=VIDEO_TYPES,
+                key="uploader",
+            )
+            if ss.video_path:
+                st.button(T("reset"), icon=":material/restart_alt:",
+                          on_click=on_reset, disabled=ss.running, **WIDE)
+    with b3:
+        st.button(
+            T("start"),
+            key="btn_start",
+            icon=":material/play_arrow:",
+            disabled=ss.running or not ss.video_path,
+            on_click=on_start,
+            **WIDE,
+        )
+    with b4:
+        st.button(
+            T("stop"),
+            key="btn_stop",
+            icon=":material/stop:",
+            disabled=not ss.running,
+            on_click=on_stop,
+            **WIDE,
+        )
+
     model_path = resolve_path(cfg["model_path"])
     if not os.path.isfile(model_path):
         st.warning(T("model_missing", path=cfg["model_path"]))
+
+    # 4. Metrics & Live Alert Area
+    ui_metrics = st.empty()
+    # 5. Live Table (IDs | Pattern | Behavior | Speed | Status)
+    ui_table = st.empty()
+    # 6. Overall Summary
+    ui_summary = st.empty()
+    ui_fx = st.empty()
+
     if ss.last_frame is not None:
         show_frame(ui_video, ss.last_frame)
     elif ss.preview is not None:
         show_frame(ui_video, ss.preview)
     else:
-        ui_video.markdown(f'<div class="empty">{T("empty_upload")}</div>',
+        ui_video.markdown(f'<div class="empty-video">{T("empty_upload")}</div>',
                           unsafe_allow_html=True)
-    ui_cards.markdown(live_cards_html(A), unsafe_allow_html=True)
+
+    ui_metrics.markdown(live_metrics_html(A, info), unsafe_allow_html=True)
+    ui_table.markdown(live_table_html(A), unsafe_allow_html=True)
+    ui_summary.markdown(overall_summary_html(A, partial=bool(A.timeline and not A.finished)),
+                        unsafe_allow_html=True)
+
     if info and info["frames"]:
         ui_prog.progress(min(1.0, A.pos / info["frames"]),
                          text=T("frame_progress", pos=A.pos, total=info["frames"]))
+
     if ss.running:
-        run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx)
-    elif A.timeline:
-        with ui_sum.container():
-            render_summary(A, partial=not A.finished)
+        run_loop(cfg, ui_video, ui_prog, ui_dt, ui_metrics, ui_table, ui_summary, ui_fx)
 
-
-def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
+def run_loop(cfg, ui_video, ui_prog, ui_dt, ui_metrics, ui_table, ui_summary, ui_fx):
     ss = st.session_state
     A: Analysis = ss.A
     info = ss.video_info
@@ -2233,6 +2239,7 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
         with st.expander(T("err_details")):
             st.code(traceback.format_exc())
         return
+
     cap = cv2.VideoCapture(ss.video_path)
     if A.pos > 0:
         cap.set(cv2.CAP_PROP_POS_FRAMES, A.pos)
@@ -2244,6 +2251,7 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
     realtime = bool(cfg.get("realtime", True))
     ui_gap = 0.04 if realtime else 0.08
     wall0, t0 = time.time(), A.pos / fps
+
     while ss.running:
         if not cap.grab():
             A.finished = True
@@ -2289,12 +2297,13 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
             ui_prog.progress(min(1.0, A.pos / total),
                              text=T("frame_progress_t", pos=A.pos, total=info["frames"],
                                     t=fmt_t(idx / fps)))
+            ui_dt.markdown(datetime_bar_html(A, info), unsafe_allow_html=True)
             if analyse or idx % (stride * 2) == 0:
-                ui_cards.markdown(live_cards_html(A), unsafe_allow_html=True)
+                ui_metrics.markdown(live_metrics_html(A, info), unsafe_allow_html=True)
+                ui_table.markdown(live_table_html(A), unsafe_allow_html=True)
         critical = False
         for alert in alerts:
-            icon = ":material/warning:"
-            st.toast(f"{sev_label(alert['severity'])}: {alert_title(alert)}", icon=icon)
+            st.toast(f"{sev_label(alert['severity'])}: {alert_title(alert)}", icon=":material/warning:")
             critical = critical or alert["severity"] == "Critical"
         if critical:
             alert_fx(ui_fx, cfg)
@@ -2302,29 +2311,30 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
     if A.finished:
         st.rerun()
 
-
 TRACK_COLS = {"Track ID": "col_track_id", "First seen (s)": "col_first",
               "Last seen (s)": "col_last", "Samples": "col_samples",
               "Mean speed (BL/s)": "col_speed", "Max speed (BL/s)": "col_max_speed",
               "Path length (BL)": "col_path", "Mean turn (deg)": "col_turn",
               "Dominant behavior": "k_dominant", "Unusual (%)": "col_unusual_pct"}
 
-
 def page_analytics(cfg):
     A: Analysis = st.session_state.A
-    header("Analytics")
+    page_header("Analytics")
     if not A.timeline:
         st.info(T("no_results"))
         return
     df = pd.DataFrame(A.timeline)
     dom = beh(top_beh(A.behavior_counts)) if A.behavior_counts else "-"
     st.markdown(
-        '<div class="grid5">'
-        + card(T("frames_analysed"), A.n_proc)
-        + card(T("avg_fish_frame"), f'{df["fish_count"].mean():.1f}')
-        + card(T("peak_count"), A.peak)
-        + card(T("k_est_fish"), int(df["fish_count"].median()))
-        + card(T("k_dominant"), dom, True) + "</div>", unsafe_allow_html=True)
+        '<div class="m-grid4">'
+        f'<div class="m-card"><div class="k">{T("frames_analysed")}</div><div class="v">{A.n_proc}</div></div>'
+        f'<div class="m-card"><div class="k">{T("avg_fish_frame")}</div><div class="v">{df["fish_count"].mean():.1f}</div></div>'
+        f'<div class="m-card"><div class="k">{T("peak_count")}</div><div class="v">{A.peak}</div></div>'
+        f'<div class="m-card"><div class="k">{T("k_dominant")}</div><div class="v" style="font-size:1rem;">{dom}</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    st.write("")
     c1, c2 = st.columns([1, 2])
     with c1:
         st.subheader(T("sub_beh_dist"))
@@ -2343,7 +2353,7 @@ def page_analytics(cfg):
     with c3:
         st.subheader(T("sub_fish_count"))
         st.line_chart(df.set_index("time_s")[["fish_count"]]
-                      .rename(columns={"fish_count": T("k_fish_detected")}))
+                      .rename(columns={"fish_count": T("k_fish")}))
     with c4:
         st.subheader(T("sub_speed"))
         st.line_chart(df.set_index("time_s")[["mean_speed_bls", "alignment"]]
@@ -2360,17 +2370,10 @@ def page_analytics(cfg):
         st.line_chart(df.set_index("time_s")[["active", "inactive"]]
                       .rename(columns={"active": T("k_active"),
                                        "inactive": T("k_inactive")}))
-    c7, _c8 = st.columns(2)
-    with c7:
-        st.subheader(T("sub_cohesion"))
-        st.line_chart(df.set_index("time_s")[["cohesion"]]
-                      .rename(columns={"cohesion": T("col_cohesion")}))
-    st.subheader(T("sub_pattern"))
-    ptot = sum(A.pattern_counts.values()) or 1
-    pdist = pd.DataFrame({T("share_pct"): [round(100 * A.pattern_counts[p] / ptot, 1)
-                                           for p in PATTERNS]},
-                         index=[pat(p) for p in PATTERNS])
-    st.bar_chart(pdist)
+    st.subheader(T("sub_cohesion"))
+    st.line_chart(df.set_index("time_s")[["cohesion"]]
+                  .rename(columns={"cohesion": T("col_cohesion")}))
+
     st.subheader(T("sub_per_fish"))
     rows = []
     for t in A.tracks.values():
@@ -2388,6 +2391,7 @@ def page_analytics(cfg):
     tshow["Dominant behavior"] = tshow["Dominant behavior"].map(beh)
     tshow = tshow.rename(columns={k: T(v) for k, v in TRACK_COLS.items()})
     st.dataframe(tshow, hide_index=True, **WIDE)
+
     st.subheader(T("sub_traj"))
     w, h = A.work_size
     if w and h:
@@ -2403,40 +2407,43 @@ def page_analytics(cfg):
                 cv2.putText(canvas, str(t.id), (int(x) + 4, int(y) - 4),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2, cv2.LINE_AA)
         st.image(canvas, channels="RGB", **WIDE)
+
     d1, d2 = st.columns(2)
     d1.download_button(T("dl_timeline"), df.to_csv(index=False).encode(),
                        "milkfish_timeline.csv", "text/csv", **WIDE)
     d2.download_button(T("dl_tracks"), tdf.to_csv(index=False).encode(),
                        "milkfish_tracks.csv", "text/csv", **WIDE)
 
-
 def page_alert(cfg):
     A: Analysis = st.session_state.A
-    header("Alert")
+    page_header("Alert")
     n_c = sum(1 for a in A.alerts if a["severity"] == "Critical")
     n_w = len(A.alerts) - n_c
-    st.markdown('<div class="grid4">' + card(T("al_total"), len(A.alerts))
-                + card(T("al_critical"), n_c) + card(T("al_warning"), n_w)
-                + card(T("al_last"), A.alerts[-1]["video_time"] if A.alerts else "-")
-                + "</div>", unsafe_allow_html=True)
+    st.markdown(
+        '<div class="m-grid4">'
+        f'<div class="m-card"><div class="k">{T("al_total")}</div><div class="v">{len(A.alerts)}</div></div>'
+        f'<div class="m-card"><div class="k">{T("al_critical")}</div><div class="v">{n_c}</div></div>'
+        f'<div class="m-card"><div class="k">{T("al_warning")}</div><div class="v">{n_w}</div></div>'
+        f'<div class="m-card"><div class="k">{T("al_last")}</div><div class="v" style="font-size:1.1rem;">{A.alerts[-1]["video_time"] if A.alerts else "—"}</div></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
     st.write("")
     if not A.alerts:
         st.info(T("al_none"))
-        st.markdown(notes_card_html(A), unsafe_allow_html=True)
         return
     for a in reversed(A.alerts[-5:]):
         st.markdown(
-            f'<div class="alertcard {a["severity"]}"><span class="sev {a["severity"]}">'
-            f'{sev_label(a["severity"])}</span> &nbsp;<span class="t">'
-            f'{T("al_video")} {a["video_time"]}'
-            f' | {T("al_fish")} {a["fish_ids"]} ({a["affected"]})'
-            f' | {T("al_logged")} {a["logged_at"]}</span>'
-            f'<div class="ttl2">{alert_title(a)}</div>'
-            f'<div class="m">{alert_text(a)}</div>'
-            f'<div class="rec"><b>{T("rec_label")}:</b><br>{alert_rec_text(a, html=True)}</div></div>',
-            unsafe_allow_html=True)
-    st.markdown(notes_card_html(A), unsafe_allow_html=True)
-    st.write("")
+            f'<div class="alertcard {a["severity"]}">'
+            f'<span class="sev {a["severity"]}">{sev_label(a["severity"])}</span> '
+            f'<span style="font-size:0.75rem;color:#64748b;margin-left:8px;">'
+            f'{T("al_video")} {a["video_time"]} &middot; {T("al_fish")} {a["fish_ids"]} ({a["affected"]})</span>'
+            f'<div style="font-weight:650;margin-top:6px;">{alert_title(a)}</div>'
+            f'<div style="font-size:0.86rem;margin-top:3px;">{alert_text(a)}</div>'
+            f'<div style="font-size:0.78rem;color:#475569;margin-top:6px;"><b>{T("rec_label")}:</b><br>{alert_rec_text(a, html=True)}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
     sev = st.multiselect(T("al_filter"), ["Critical", "Warning"],
                          default=["Critical", "Warning"], format_func=sev_label)
     adf = pd.DataFrame(A.alerts)
@@ -2460,9 +2467,8 @@ def page_alert(cfg):
     st.download_button(T("dl_alerts"), adf.to_csv(index=False).encode(),
                        "milkfish_alerts.csv", "text/csv")
 
-
 def page_settings(cfg):
-    header("Settings")
+    page_header("Settings")
     t1, t2, t3 = st.tabs([T("s_tab1"), T("s_tab2"), T("s_tab3")])
     with t1:
         st.text_input(T("s_weights"), key="model_path", help=T("s_weights_help"))
@@ -2484,38 +2490,25 @@ def page_settings(cfg):
         st.slider(T("s_ds_ninit"), 1, 10, key="ds_n_init")
         st.slider(T("s_ds_cos"), 0.10, 0.90, step=0.05, key="ds_max_cos")
     with t3:
-        st.markdown(
-            '<div class="rulebox">'
-            '<b>System Decision Rule (Swimming Movement Only)</b><br>'
-            '&bull; <b>Feeding OFF (General Rule):</b> Smooth, upright, strong, and schooling &rarr; <b>NORMAL</b>; any deviation &rarr; <b>ABNORMAL</b>.<br>'
-            '&bull; <b>Feeding ON (Feeding Baseline):</b> Rapid/coordinated surface movement, intact schooling, smooth dip-return rhythm, and upright posture &rarr; <b>NORMAL FEEDING</b>; feeding deviation &rarr; <b>ABNORMAL</b>.'
-            '</div>',
-            unsafe_allow_html=True,
-        )
+        st.markdown(f"**{T('s_alerts_head')}**")
+        st.toggle(T("vibrate"), key="vibrate")
+        st.toggle(T("sound"), key="sound")
+        st.slider(T("s_alert_cd"), 5, 600, step=5, key="alert_cooldown")
         st.markdown("""
 | State | Movement Indicators | Classification |
 |---|---|---|
 | **Normal Swimming** | Smooth, steady glide; upright posture; strong, controlled movement | Normal |
 | **Cohesive Schooling** | Group stays together, moves in same direction with even spacing | Normal |
-| **Feeding-related Activity** | Coordinated surface response, intact school, rhythmic dip/return, upright posture (when Feeding is ON) | Normal (Feeding) |
-| **1. Erratic or Frantic Movement** | Sudden darting, rapid bursts, disorganized swimming patterns | Critical Alert |
-| **2. Spiraling or Spinning** | Circular spinning, whirling, or loss of upright orientation | Critical Alert |
-| **3. Weak or Slow Swimming** | Drifting or sinking passively; sluggish movement | Warning Alert |
-| **4. Surface-Gasping** | Staying at the water surface repeatedly gasping for air | Critical Alert |
-| **5. Breaking Away From the School** | Individual fish swimming alone away from the group | Warning Alert |
-| **6. Cornering or Clustering** | Gathering at tank corners, edges, or surface | Warning Alert |
-| **7. Jerky or Uneven Movement** | Stop-and-go swimming; sudden uncoordinated direction changes | Warning Alert |
-| **Feeding: Weak or Slow Response** | Slow or delayed response to feed instead of rising briskly | Warning Alert |
-| **Feeding: Scattered / Broken School** | Loose or fragmented schooling during feeding | Warning Alert |
-| **Feeding: Erratic / Panicked** | Chaotic bursts, darting, or panicked swimming while feeding | Critical Alert |
-| **Feeding: Surface-Gasping** | Staying at surface gasping for air instead of taking feed | Critical Alert |
-| **Feeding: Bottom or Corners** | Staying at tank bottom or corners/edges during feeding | Warning Alert |
-| **Feeding: Tilting or Spiraling** | Tilting, spiraling, or loss of upright posture while feeding | Critical Alert |
+| **Feeding-related Activity** | Coordinated surface response, intact school, rhythmic dip/return | Normal (Feeding) |
+| **Erratic / Frantic Movement** | Sudden darting, rapid bursts, disorganized patterns | Critical Alert |
+| **Spiraling / Spinning** | Circular spinning, whirling, or loss of upright orientation | Critical Alert |
+| **Weak / Slow Swimming** | Drifting or sinking passively; sluggish movement | Warning Alert |
+| **Surface-Gasping** | Staying at the water surface repeatedly gasping for air | Critical Alert |
+| **Breaking Away** | Individual fish swimming alone away from the group | Warning Alert |
+| **Cornering / Clustering** | Gathering at tank corners, edges, or surface | Warning Alert |
+| **Jerky / Uneven Movement** | Stop-and-go swimming; sudden direction changes | Warning Alert |
 """)
-        st.markdown(f"**{T('s_alerts_head')}**")
-        st.slider(T("s_alert_cd"), 5, 600, step=5, key="alert_cooldown")
     st.button(T("s_restore"), on_click=restore_defaults)
-
 
 # ----------------------------------------------------------------------------
 # Main
