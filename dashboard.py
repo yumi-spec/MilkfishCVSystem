@@ -111,7 +111,6 @@ FEED = "Feeding-related Activity"
 UNUSUAL = "Unusual Movement Patterns"
 UNSURE = "Unclassified"
 BEHAVIORS = [NORMAL, SCHOOL, FEED, UNUSUAL, UNSURE]
-SHOWN = [NORMAL, SCHOOL, FEED, UNUSUAL]   # "Unclassified" is not shown on the dashboard
 
 # hatchery alert states (English reasons, used in CSV)
 R_GASP = "surface gasping"
@@ -525,8 +524,6 @@ TR = {
     "s_clip": ("CLAHE clip limit", "CLAHE clip limit"),
     "s_tile": ("CLAHE tile grid size", "CLAHE tile grid size"),
     "s_stride": ("Process every Nth frame", "Proseso kada ika-N nga frame"),
-    "s_realtime": ("Play video live (real-time speed, smooth playback)",
-                   "Ipakita ang video nga live (kadasig sang tuod nga video, hapuhap nga pagpakita)"),
     "s_maxw": ("Max working width (px)", "Pinakamataas nga kalapad sang pagtrabaho (px)"),
     "s_fast": ("Fast tracking (lightweight appearance features, much faster)",
                "Dasig nga pagsubay (gaan nga appearance features, mas dasig)"),
@@ -671,12 +668,6 @@ def T(key: str, **kw) -> str:
     return text.format(**kw) if kw else text
 
 
-def top_beh(counts, default=NORMAL):
-    """Most frequent shown behavior of a Counter (Unclassified is ignored)."""
-    best = max(SHOWN, key=lambda b: counts.get(b, 0))
-    return best if counts.get(best, 0) > 0 else default
-
-
 def beh(b: str) -> str:
     return T(BEH_KEY[b]) if b in BEH_KEY else b
 
@@ -794,8 +785,6 @@ DEFAULTS = {
     "feed_speed_lo": 1.35,
     "feed_speed_hi": 2.20,
     "feed_nnd": 0.80,
-    # playback
-    "realtime": True,           # play the video live at its own speed
     # alerts
     "alert_cooldown": 60,
 }
@@ -845,7 +834,6 @@ def reuse_lost_id(A, ltrb, t_sec, seen, max_gap=10.0, max_dist_bl=4.0):
     if best is not None:
         # clear stale motion history so the gap does not look like a fast jump
         best.pts.clear()
-        best.trail.clear()
         best.turns.clear()
         best.heading = None
         best.still_since = None
@@ -860,7 +848,7 @@ class TrackStat:
         self.first_t = t_sec
         self.last_t = t_sec
         self.pts = deque(maxlen=8)
-        self.trail = deque(maxlen=20)
+        self.trail = deque(maxlen=40)
         self.path: list = []
         self.bl = None
         self.box = (0, 0, 0, 0)
@@ -948,7 +936,6 @@ class Analysis:
         self.bg = None
         self.alias = {}               # new DeepSORT id -> reused old fish id
         self.events = []              # persistent unusual-movement log
-        self.overlay = None           # last drawn boxes, reused on in-between frames
         # baseline state machines
         self.since = {}               # kind -> video time the condition started
         self.last_true = {}           # kind -> last video time the condition was true
@@ -1226,36 +1213,6 @@ def sustain(A, key, cond, t_sec, need, grace=3.0):
     return (st0 is not None and elapsed >= need), elapsed
 
 
-def draw_overlay(out, ov, cfg, t_sec):
-    """Draw depth guides, boxes, trails, labels and the HUD onto a BGR frame."""
-    h, w = out.shape[:2]
-    scale = max(0.5, w / 1280.0 * 0.9)
-    for yy in (cfg["surface_y"], cfg["bottom_y"]):          # depth layer guides
-        y_px = int(h * yy)
-        for x0 in range(0, w, 24):
-            cv2.line(out, (x0, y_px), (min(w, x0 + 10), y_px), (150, 150, 150), 1)
-    for (x1, y1, x2, y2), col, txt, trail in ov["tracks"]:
-        if len(trail) > 1:
-            cv2.polylines(out, [np.array(trail, np.int32).reshape(-1, 1, 2)],
-                          False, col, 1, cv2.LINE_AA)
-        cv2.rectangle(out, (x1, y1), (x2, y2), col, 2)
-        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.5 * scale, 1)
-        cv2.rectangle(out, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), col, -1)
-        cv2.putText(out, txt, (x1 + 3, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5 * scale, (255, 255, 255), 1, cv2.LINE_AA)
-    # detections that have no confirmed ID yet: grey box with "?"
-    for (px1, py1, px2, py2) in ov["pending"]:
-        px1, py1, px2, py2 = int(px1), int(py1), int(px2), int(py2)
-        cv2.rectangle(out, (px1, py1), (px2, py2), (170, 170, 170), 1)
-        cv2.putText(out, "?", (px1 + 3, max(12, py1 - 4)), cv2.FONT_HERSHEY_SIMPLEX,
-                    0.5 * scale, (230, 230, 230), 1, cv2.LINE_AA)
-    hud = f"Fish: {ov['n']}   t={fmt_t(t_sec)}"
-    cv2.rectangle(out, (0, 0), (int(230 * scale) + 40, int(28 * scale) + 12), (20, 20, 20), -1)
-    cv2.putText(out, hud, (8, int(22 * scale) + 4), cv2.FONT_HERSHEY_SIMPLEX,
-                0.65 * scale, (255, 255, 255), 1, cv2.LINE_AA)
-    return out
-
-
 def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     """CLAHE -> YOLOv8 -> DeepSORT -> normal states / hatchery baseline alerts."""
     t_sec = idx / fps
@@ -1512,7 +1469,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     elif n and float(is_school.mean()) >= 0.5:
         gstate = SCHOOL
     else:
-        gstate = NORMAL
+        gstate = NORMAL if counts[NORMAL] >= counts[UNSURE] else UNSURE
 
     # ---- feeding episodes + info-only status log
     if feeding_now:
@@ -1622,18 +1579,40 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         A.monitor.append((k, bool(ids), 0, 0, bool(ids), ("mon_count", dict(n=len(ids)))))
     A.alerts.extend(new_alerts)
 
-    # ---- annotate (the overlay is cached so in-between frames can reuse it)
-    tr_ov = []
+    # ---- annotate
+    out = frame.copy()
+    scale = max(0.5, w / 1280.0 * 0.9)
+    for yy in (cfg["surface_y"], cfg["bottom_y"]):          # depth layer guides
+        y_px = int(h * yy)
+        for x0 in range(0, w, 24):
+            cv2.line(out, (x0, y_px), (min(w, x0 + 10), y_px), (150, 150, 150), 1)
     for t in act:
+        col = BEH_BGR[t.label]
+        if len(t.trail) > 1:
+            cv2.polylines(out, [np.array(t.trail, np.int32).reshape(-1, 1, 2)],
+                          False, col, 1, cv2.LINE_AA)
+        x1, y1, x2, y2 = t.box
+        cv2.rectangle(out, (x1, y1), (x2, y2), col, 2)
         txt = f"#{t.id} {t.speed:.1f}BL/s"
-        tag = (SHORT_REASON.get(t.reason, "unusual") if t.label == UNUSUAL else
-               {NORMAL: "normal_swim", SCHOOL: "schooling", FEED: "feeding",
-                UNSURE: ""}[t.label])
-        if tag:
-            txt += " | " + tag
-        tr_ov.append((t.box, BEH_BGR[t.label], txt, list(t.trail)))
-    A.overlay = dict(tracks=tr_ov, pending=list(pending), n=n_det)
-    out = draw_overlay(frame.copy(), A.overlay, cfg, t_sec)
+        txt += " | " + (SHORT_REASON.get(t.reason, "unusual") if t.label == UNUSUAL else
+                        {NORMAL: "normal_swim", SCHOOL: "schooling", FEED: "feeding",
+                         UNSURE: "unclassified"}[t.label])
+        (tw, th), _ = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.5 * scale, 1)
+        cv2.rectangle(out, (x1, max(0, y1 - th - 6)), (x1 + tw + 6, y1), col, -1)
+        cv2.putText(out, txt, (x1 + 3, y1 - 4), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5 * scale, (255, 255, 255), 1, cv2.LINE_AA)
+
+    # detections that have no confirmed ID yet: grey box with "?"
+    for (px1, py1, px2, py2) in pending:
+        px1, py1, px2, py2 = int(px1), int(py1), int(px2), int(py2)
+        cv2.rectangle(out, (px1, py1), (px2, py2), (170, 170, 170), 1)
+        cv2.putText(out, "?", (px1 + 3, max(12, py1 - 4)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.5 * scale, (230, 230, 230), 1, cv2.LINE_AA)
+
+    hud = f"Fish: {n_det}   t={fmt_t(t_sec)}"
+    cv2.rectangle(out, (0, 0), (int(230 * scale) + 40, int(28 * scale) + 12), (20, 20, 20), -1)
+    cv2.putText(out, hud, (8, int(22 * scale) + 4), cv2.FONT_HERSHEY_SIMPLEX,
+                0.65 * scale, (255, 255, 255), 1, cv2.LINE_AA)
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB), row, new_alerts
 
 
@@ -1675,205 +1654,195 @@ def logo_uri(accent: str = "") -> str:
     return LOGO_URL or _FALLBACK_LOGO
 
 
-# ----------------------------------------------------------------------------
-# Responsive design (CSS). __NAME__ placeholders are filled from THEMES.
-# ----------------------------------------------------------------------------
 CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-:root{--r:16px;--sh:0 1px 2px rgba(16,38,30,.05),0 6px 20px -8px rgba(16,38,30,.12);
-  --acc2:color-mix(in srgb,__ACCENT__ 65%,#ffffff);}
-.stApp{background:radial-gradient(1200px 500px at 85% -10%,__SOFT__ 0%,transparent 60%),__MAIN__;font-size:15px;}
+
+.stApp{background:__MAIN__;font-size:15px;}
 .stApp,.stApp p,.stApp label,.stApp li,.stApp h1,.stApp h2,.stApp h3,.stApp h4,
 .stApp input,.stApp textarea,.stApp button p,.stApp td,.stApp th{
-  font-family:'Inter',-apple-system,'Segoe UI',Roboto,Arial,sans-serif;}
+  font-family:'Inter',-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;}
 header[data-testid="stHeader"]{background:transparent;}
 #MainMenu,footer{visibility:hidden;}
-[data-testid="stStatusWidget"],[data-testid="stAppDeployButton"],.stDeployButton{display:none !important;}
-.block-container{padding:1.4rem clamp(.9rem,3vw,2rem) 3rem;max-width:1600px;}
-html{-webkit-text-size-adjust:100%;}
-[data-testid="stMain"] img,[data-testid="stMain"] video,[data-testid="stMain"] canvas{max-width:100%;height:auto;}
-[data-testid="stDataFrame"],[data-testid="stVegaLiteChart"]{max-width:100%;overflow-x:auto;}
-[data-testid="stProgress"] > div > div > div{background:linear-gradient(90deg,__ACCENT__,var(--acc2));border-radius:99px;}
-[data-testid="stProgress"] > div > div{border-radius:99px;}
+/* hide Streamlit's running figure and Deploy button (keep Stop) */
+[data-testid="stStatusWidget"],
+[data-testid="stAppDeployButton"],
+.stDeployButton{display:none !important;}
+.block-container{padding:1.3rem 1.8rem 2.5rem;max-width:1400px;}
 
 /* ---------- sidebar ---------- */
-section[data-testid="stSidebar"],section[data-testid="stSidebar"] > div{
-  background:linear-gradient(180deg,__SIDE__ 0%,color-mix(in srgb,__SIDE__ 82%,#000) 100%);}
-section[data-testid="stSidebar"]{border-right:1px solid rgba(255,255,255,.06);}
-section[data-testid="stSidebar"] p,section[data-testid="stSidebar"] label,
-section[data-testid="stSidebar"] span,section[data-testid="stSidebar"] small{color:__SIDE_TEXT__;}
+section[data-testid="stSidebar"],
+section[data-testid="stSidebar"] > div{background:__SIDE__;}
+section[data-testid="stSidebar"] p,
+section[data-testid="stSidebar"] label,
+section[data-testid="stSidebar"] span,
+section[data-testid="stSidebar"] small{color:__SIDE_TEXT__;}
 section[data-testid="stSidebar"] .block-container{padding-top:1.2rem;}
 section[data-testid="stSidebar"] [data-testid="stSidebarHeader"]{background:transparent;}
+
 section[data-testid="stSidebar"] [data-baseweb="select"] > div{
-  background:rgba(255,255,255,.95);border-radius:12px;border:1px solid transparent;}
+  background:#ffffff;border-radius:10px;border:1px solid #d5e2e8;}
 section[data-testid="stSidebar"] [data-baseweb="select"] *{color:#14212b !important;}
 ul[role="listbox"] li[aria-selected="true"]{background:__SOFT__ !important;}
-section[data-testid="stSidebar"] .sec{font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;
-  color:__SIDE_MUTED__;margin:1.4rem 0 .45rem;font-weight:600;display:flex;align-items:center;gap:8px;}
-section[data-testid="stSidebar"] .sec::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.08);}
-section[data-testid="stSidebar"] .brand{display:flex;align-items:flex-start;gap:11px;padding:12px;
-  margin:.2rem 0 1rem;border-radius:14px;background:rgba(255,255,255,.05);
-  border:1px solid rgba(255,255,255,.07);font-weight:600;font-size:.8rem;line-height:1.3;color:__SIDE_TEXT__;}
-section[data-testid="stSidebar"] .brand img{width:40px;height:40px;border-radius:11px;flex:none;object-fit:cover;
-  box-shadow:0 0 0 2px rgba(255,255,255,.12);}
-section[data-testid="stSidebar"] .brand small{display:block;font-weight:400;font-size:.72rem;font-style:italic;
-  color:__SIDE_MUTED__;margin-top:3px;}
-section[data-testid="stSidebar"] button{border:none;background:transparent;border-radius:11px;min-height:2.3rem;
-  box-shadow:none;transition:background .15s ease,transform .15s ease;}
-section[data-testid="stSidebar"] button:hover{background:rgba(255,255,255,.08);}
-section[data-testid="stSidebar"] button:active{transform:scale(.98);}
-section[data-testid="stSidebar"] button p{font-size:.86rem;font-weight:500;}
-section[data-testid="stSidebar"] button:disabled{opacity:.35;}
-.st-key-nav button{justify-content:flex-start;}
-.st-key-nav button[kind="primary"],.st-key-nav button[data-testid="stBaseButton-primary"]{
-  background:linear-gradient(90deg,rgba(255,255,255,.14),rgba(255,255,255,.04));
-  box-shadow:inset 3px 0 0 __ACCENT__;}
-.st-key-nav button[kind="primary"] p,.st-key-nav button[data-testid="stBaseButton-primary"] p{color:#fff;font-weight:600;}
-.st-key-btn_start button{background:linear-gradient(135deg,__ACCENT__,var(--acc2)) !important;
-  box-shadow:0 6px 16px -6px __ACCENT__;}
-.st-key-btn_start button p{color:#fff;font-weight:600;}
-.st-key-btn_start button:hover{filter:brightness(1.08);}
-.st-key-btn_stop button{border:1px solid rgba(255,255,255,.18);}
-.st-key-btn_stop button:not(:disabled) p{color:#ffb4b4;}
-.st-key-btn_reset button p{color:__SIDE_MUTED__;}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]{
-  background:rgba(255,255,255,.06);border:1.5px dashed color-mix(in srgb,__ACCENT__ 70%,transparent);border-radius:14px;}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] *{color:__SIDE_TEXT__ !important;}
-section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button{
-  background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.15);}
 
-/* ---------- header ---------- */
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:1.1rem;
-  flex-wrap:wrap;padding:14px 18px;background:__CARD__;border:1px solid __BORDER__;border-radius:var(--r);box-shadow:var(--sh);}
-.topbar .ttl{display:flex;align-items:center;gap:14px;min-width:0;}
-.topbar .logo{width:50px;height:50px;border-radius:14px;flex:none;object-fit:cover;
-  box-shadow:0 0 0 3px __SOFT__;}
-.topbar h1{font-size:1.02rem;margin:0;padding:0;color:__TEXT__;font-weight:650;letter-spacing:-.012em;line-height:1.25;}
-.topbar .sub{color:__MUTED__;font-size:.8rem;margin-top:3px;}
+section[data-testid="stSidebar"] .sec{
+  font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;
+  color:__SIDE_MUTED__;margin:1.2rem 0 .35rem;font-weight:600;}
+section[data-testid="stSidebar"] .brand{
+  display:flex;align-items:flex-start;gap:10px;
+  font-weight:600;font-size:.84rem;line-height:1.3;margin:.2rem 0 .9rem;color:__SIDE_TEXT__;
+  letter-spacing:-.005em;}
+section[data-testid="stSidebar"] .brand img{
+  width:38px;height:38px;border-radius:10px;flex:none;object-fit:cover;}
+section[data-testid="stSidebar"] .brand small{
+  display:block;font-weight:400;font-size:.74rem;font-style:italic;
+  color:__SIDE_MUTED__;margin-top:3px;letter-spacing:0;}
+
+/* minimalist sidebar buttons: ghost by default */
+section[data-testid="stSidebar"] button{
+  border:none;background:transparent;border-radius:8px;min-height:2.15rem;
+  box-shadow:none;transition:background .15s ease;}
+section[data-testid="stSidebar"] button:hover{background:rgba(255,255,255,.07);}
+section[data-testid="stSidebar"] button p{font-size:.86rem;font-weight:500;}
+section[data-testid="stSidebar"] button:disabled{opacity:.38;}
+.st-key-nav button{justify-content:flex-start;}
+.st-key-nav button[kind="primary"],
+.st-key-nav button[data-testid="stBaseButton-primary"]{
+  background:rgba(255,255,255,.09);box-shadow:inset 3px 0 0 __ACCENT__;}
+.st-key-nav button[kind="primary"] p,
+.st-key-nav button[data-testid="stBaseButton-primary"] p{color:#ffffff;font-weight:600;}
+.st-key-btn_start button{background:__ACCENT__ !important;}
+.st-key-btn_start button p{color:#ffffff;font-weight:600;}
+.st-key-btn_start button:hover{filter:brightness(1.08);}
+.st-key-btn_stop button{border:1px solid rgba(255,255,255,.16);}
+.st-key-btn_stop button:not(:disabled) p{color:#ffa3a3;}
+.st-key-btn_reset button p{color:__SIDE_MUTED__;}
+
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"]{
+  background:__SOFT__;border:1.5px dashed __ACCENT__;border-radius:12px;}
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] *{color:#1b3a44 !important;}
+section[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button{
+  background:#ffffff;border:1px solid #cfe0e0;}
+
+/* ---------- header with logo ---------- */
+.topbar{display:flex;align-items:center;justify-content:space-between;
+  gap:10px;margin-bottom:1rem;}
+.topbar .ttl{display:flex;align-items:center;gap:13px;min-width:0;}
+.topbar .logo{width:52px;height:52px;border-radius:13px;flex:none;display:block;
+  object-fit:cover;border:1px solid __BORDER__;}
+.topbar h1{font-size:1.05rem;margin:0;padding:0;color:__TEXT__;font-weight:600;
+  letter-spacing:-.01em;line-height:1.25;}
+.topbar .sub{color:__MUTED__;font-size:.82rem;margin-top:3px;}
 .topbar .sub i{font-style:italic;}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;
-  background:__SOFT__;border:1px solid __BORDER__;font-size:.76rem;color:__TEXT__;font-weight:600;white-space:nowrap;flex:none;}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;
+  background:__CARD__;border:1px solid __BORDER__;font-size:.78rem;color:__TEXT__;
+  font-weight:600;white-space:nowrap;flex:none;}
 .pill i{width:8px;height:8px;border-radius:50%;display:inline-block;background:#9aa7b0;}
-.pill.running i{background:#10b981;animation:pulse 1.6s infinite;}
+.pill.running i{background:#10b981;box-shadow:0 0 0 4px rgba(16,185,129,.2);}
 .pill.paused i{background:#f59e0b;}
 .pill.completed i{background:__ACCENT__;}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(16,185,129,.55)}100%{box-shadow:0 0 0 9px rgba(16,185,129,0)}}
 
-/* ---------- cards ---------- */
-.grid4{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px;margin-top:14px;}
-.grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:12px;margin:6px 0 16px;}
-.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:12px;margin-top:12px;}
-.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;margin-top:12px;align-items:start;}
-.grid1{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px;}
-.card{position:relative;overflow:hidden;background:__CARD__;border:1px solid __BORDER__;border-radius:var(--r);
-  padding:14px 16px;box-shadow:var(--sh);transition:transform .15s ease,box-shadow .15s ease;}
-.card:hover{transform:translateY(-2px);box-shadow:0 2px 4px rgba(16,38,30,.05),0 14px 28px -10px rgba(16,38,30,.2);}
-.card::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;
-  background:linear-gradient(90deg,__ACCENT__,var(--acc2));opacity:.85;}
-.card .k{font-size:.65rem;text-transform:uppercase;letter-spacing:.09em;color:__MUTED__;font-weight:600;}
-.card .v{font-size:clamp(1.25rem,1.1rem + .9vw,1.7rem);font-weight:650;color:__TEXT__;margin-top:4px;line-height:1.15;
-  overflow-wrap:anywhere;font-variant-numeric:tabular-nums;letter-spacing:-.02em;}
-.card .v.sm{font-size:1rem;letter-spacing:-.005em;}
-.card .v.ok{color:__MUTED__;font-weight:500;}
-.card .d{font-size:.8rem;color:__TEXT__;margin-top:7px;line-height:1.55;overflow-wrap:anywhere;}
+/* ---------- cards, chips ---------- */
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:12px;}
+.grid5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:6px 0 14px;}
+.card{background:__CARD__;border:1px solid __BORDER__;border-radius:12px;padding:12px 14px;}
+.card .k{font-size:.66rem;text-transform:uppercase;letter-spacing:.07em;color:__MUTED__;
+  font-weight:600;}
+.card .v{font-size:1.4rem;font-weight:600;color:__TEXT__;margin-top:3px;line-height:1.2;
+  overflow-wrap:anywhere;font-variant-numeric:tabular-nums;letter-spacing:-.01em;}
+.card .v.sm{font-size:.98rem;}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:10px;}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px;align-items:start;}
+.card .d{font-size:.8rem;color:__TEXT__;margin-top:6px;line-height:1.5;overflow-wrap:anywhere;}
 .card .d b{color:__MUTED__;font-weight:600;}
 .card.alert{border-left:4px solid #ef4444;}
-.card.alert::before{background:linear-gradient(90deg,#ef4444,#f59e0b);}
-.mt{width:100%;border-collapse:separate;border-spacing:0;font-size:.8rem;margin-top:10px;}
-.mt th{text-align:left;font-size:.63rem;text-transform:uppercase;letter-spacing:.08em;color:__MUTED__;
-  font-weight:600;padding:6px 12px 8px 0;border-bottom:1px solid __BORDER__;position:sticky;top:0;background:__CARD__;}
-.mt td{padding:8px 12px 8px 0;color:__TEXT__;border-bottom:1px solid __BORDER__;font-variant-numeric:tabular-nums;white-space:nowrap;}
-.mt tr:hover td{background:__SOFT__;}
+.card .v.ok{color:__MUTED__;font-weight:500;}
+.mt{width:100%;border-collapse:collapse;font-size:.8rem;margin-top:8px;}
+.mt th{text-align:left;font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;
+  color:__MUTED__;font-weight:600;padding:4px 10px 6px 0;border-bottom:1px solid __BORDER__;}
+.mt td{padding:5px 10px 5px 0;color:__TEXT__;border-bottom:1px solid __BORDER__;
+  font-variant-numeric:tabular-nums;white-space:nowrap;}
 .mt tr:last-child td{border-bottom:none;}
-.mt .dot,.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;}
-.mt td .wrap{white-space:normal;display:inline-block;min-width:240px;}
-.tblwrap{max-height:240px;overflow:auto;border-radius:10px;}
-.tblwrap::-webkit-scrollbar{width:6px;height:6px}.tblwrap::-webkit-scrollbar-thumb{background:__BORDER__;border-radius:9px}
-.verdict{background:linear-gradient(90deg,rgba(16,185,129,.10),__CARD__ 55%);border:1px solid __BORDER__;
-  border-left:4px solid #10b981;border-radius:var(--r);padding:14px 18px;margin:8px 0 4px;box-shadow:var(--sh);}
-.verdict.warn{border-left-color:#f59e0b;background:linear-gradient(90deg,rgba(245,158,11,.12),__CARD__ 55%);}
-.verdict.bad{border-left-color:#ef4444;background:linear-gradient(90deg,rgba(239,68,68,.10),__CARD__ 55%);}
-.verdict b{color:__TEXT__;font-size:.98rem;font-weight:650;}
-.verdict .d{color:__MUTED__;font-size:.84rem;margin-top:4px;line-height:1.55;}
-.rec{font-size:.76rem;color:__MUTED__;line-height:1.55;margin-top:6px;padding:6px 10px;
-  border-left:3px solid __ACCENT__;background:__SOFT__;border-radius:0 8px 8px 0;}
+.mt .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;}
+.tblwrap{max-height:240px;overflow:auto;}
+.verdict{background:__CARD__;border:1px solid __BORDER__;border-left:4px solid #10b981;
+  border-radius:12px;padding:12px 16px;margin:6px 0 4px;}
+.verdict.warn{border-left-color:#f59e0b;}
+.verdict.bad{border-left-color:#ef4444;}
+.verdict b{color:__TEXT__;font-size:.98rem;font-weight:600;}
+.verdict .d{color:__MUTED__;font-size:.84rem;margin-top:4px;line-height:1.5;}
+.grid1{display:grid;grid-template-columns:1fr;gap:10px;margin-top:10px;}
+.rec{font-size:.76rem;color:__MUTED__;line-height:1.5;margin-top:5px;padding-left:8px;
+  border-left:2px solid __BORDER__;}
 .rec b{color:__TEXT__;font-weight:600;}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;}
-.chip{background:__CARD__;border:1px solid __BORDER__;border-radius:999px;padding:6px 13px;font-size:.77rem;
-  color:__TEXT__;max-width:100%;overflow-wrap:anywhere;box-shadow:0 1px 2px rgba(16,38,30,.04);}
-.chip b{color:__MUTED__;font-weight:600;margin-right:7px;font-size:.64rem;text-transform:uppercase;letter-spacing:.07em;}
-.empty{background:radial-gradient(600px 300px at 50% 0%,#12303f,#0b1a24);border:1px dashed rgba(255,255,255,.18);
-  border-radius:var(--r);color:#a9bfcb;display:flex;align-items:center;justify-content:center;min-height:clamp(220px,40vw,380px);
-  text-align:center;padding:2rem;font-size:.92rem;line-height:1.6;}
-.sev{display:inline-block;padding:2px 11px;border-radius:999px;font-size:.7rem;font-weight:700;letter-spacing:.03em;}
+.mt td .wrap{white-space:normal;display:inline-block;min-width:240px;}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;}
+.chip{background:__CARD__;border:1px solid __BORDER__;border-radius:10px;padding:6px 11px;
+  font-size:.77rem;color:__TEXT__;max-width:100%;overflow-wrap:anywhere;}
+.chip b{color:__MUTED__;font-weight:600;margin-right:6px;font-size:.66rem;
+  text-transform:uppercase;letter-spacing:.06em;}
+.empty{background:#0b1a24;border-radius:14px;color:#9fb4c0;display:flex;align-items:center;
+  justify-content:center;min-height:360px;text-align:center;padding:2rem;font-size:.92rem;
+  line-height:1.5;}
+.sev{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.72rem;font-weight:600;}
 .sev.Critical{background:#fde2e2;color:#b42318;}
 .sev.Warning{background:#fff1d6;color:#a15c00;}
-.alertcard{background:__CARD__;border:1px solid __BORDER__;border-left:4px solid #f59e0b;border-radius:14px;
-  padding:12px 16px;margin-bottom:10px;box-shadow:var(--sh);}
+.alertcard{background:__CARD__;border:1px solid __BORDER__;border-left:4px solid #f59e0b;
+  border-radius:10px;padding:10px 14px;margin-bottom:8px;}
 .alertcard.Critical{border-left-color:#ef4444;}
-.alertcard .ttl2{color:__TEXT__;font-size:.95rem;font-weight:650;margin-top:7px;}
+.alertcard .ttl2{color:__TEXT__;font-size:.94rem;font-weight:600;margin-top:6px;}
 .alertcard .m{color:__TEXT__;font-size:.88rem;margin-top:4px;}
 .alertcard .t{color:__MUTED__;font-size:.74rem;}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.6rem;font-weight:700;
-  letter-spacing:.07em;color:#fff;margin-left:8px;vertical-align:middle;}
-.mstat{font-weight:600;}.mstat.alert{color:#b42318;}.mstat.watch{color:#a15c00;}
-.legend{display:flex;gap:8px 10px;flex-wrap:wrap;margin:10px 0 2px;font-size:.74rem;color:__MUTED__;}
-.legend span{background:__CARD__;border:1px solid __BORDER__;border-radius:999px;padding:4px 11px;}
-.legend span i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;}
-[data-testid="stMain"] img{border-radius:var(--r);box-shadow:var(--sh);}
-[data-testid="stMain"] h3{font-size:1rem !important;font-weight:650 !important;color:__TEXT__;letter-spacing:-.01em;}
-[data-testid="stMain"] button{border-radius:12px;border:1px solid __BORDER__;box-shadow:var(--sh);
-  background:__CARD__;transition:transform .15s ease,border-color .15s ease;}
-[data-testid="stMain"] button:hover{border-color:__ACCENT__;transform:translateY(-1px);}
-[data-testid="stMain"] button p{font-size:.85rem;font-weight:500;color:__TEXT__;}
-[data-testid="stTabs"] [data-baseweb="tab"]{font-weight:600;}
-[data-testid="stTabs"] [data-baseweb="tab-highlight"]{background:__ACCENT__;}
+.badge{display:inline-block;padding:2px 9px;border-radius:999px;font-size:.62rem;
+  font-weight:700;letter-spacing:.06em;color:#fff;margin-left:6px;vertical-align:middle;}
+.mstat{font-weight:600;}
+.mstat.alert{color:#b42318;}
+.mstat.watch{color:#a15c00;}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;margin:8px 0 2px;font-size:.75rem;color:__MUTED__;}
+.legend span i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:6px;}
+[data-testid="stMain"] img{border-radius:12px;}
+[data-testid="stMain"] h3{font-size:.98rem !important;font-weight:600 !important;
+  color:__TEXT__;letter-spacing:-.005em;}
 
+/* ---------- minimalist main-area buttons ---------- */
+[data-testid="stMain"] button{border-radius:10px;border:1px solid __BORDER__;
+  box-shadow:none;background:__CARD__;}
+[data-testid="stMain"] button p{font-size:.85rem;font-weight:500;color:__TEXT__;}
+
+/* quick Start/Stop bar: phones and tablets only (sidebar is a drawer there) */
 .st-key-mbar{margin:-.2rem 0 .6rem;}
-.st-key-mbar [data-testid="stHorizontalBlock"]{flex-direction:row !important;flex-wrap:nowrap !important;gap:.5rem;}
-.st-key-mbar [data-testid="stColumn"],.st-key-mbar [data-testid="column"]{min-width:0 !important;flex:1 1 0 !important;width:auto !important;}
-.st-key-m_start button{background:linear-gradient(135deg,__ACCENT__,var(--acc2)) !important;border-color:transparent !important;}
-.st-key-m_start button p{color:#fff !important;font-weight:600;}
+.st-key-mbar [data-testid="stHorizontalBlock"]{
+  flex-direction:row !important;flex-wrap:nowrap !important;gap:.5rem;}
+.st-key-mbar [data-testid="stColumn"],
+.st-key-mbar [data-testid="column"]{min-width:0 !important;flex:1 1 0 !important;width:auto !important;}
+.st-key-m_start button{background:__ACCENT__ !important;border-color:__ACCENT__ !important;}
+.st-key-m_start button p{color:#ffffff !important;font-weight:600;}
 .st-key-m_stop button:not(:disabled) p{color:#b42318 !important;}
 .st-key-mbar button:disabled{opacity:.45;}
 @media(min-width:992px){.st-key-mbar{display:none;}}
-/* large screens / TV */
-@media(min-width:1700px){.stApp{font-size:16px;}.block-container{max-width:1800px;}}
-/* tablet */
+
+/* ---------- phones / small screens ---------- */
 @media(max-width:991px){
   .block-container{padding:3.4rem .9rem 2rem;}
-  .topbar h1{font-size:.92rem;}
 }
-/* phone */
 @media(max-width:700px){
-  .grid4,.grid5{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
-  .grid3{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
-  .grid3 .card:last-child,.grid5 .card:last-child{grid-column:1 / -1;}
+  .grid4,.grid5,.grid3{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .grid3 .card:last-child{grid-column:1 / -1;}
   .grid2{grid-template-columns:1fr;gap:8px;}
-  .mt td{white-space:normal;}.mt td .wrap{min-width:140px;}
-  .card{padding:11px 12px;}.card .v.sm{font-size:.9rem;}
-  .topbar{padding:10px 12px;gap:8px;}.topbar .logo{width:40px;height:40px;border-radius:11px;}
-  .topbar h1{font-size:.8rem;}.topbar .sub{font-size:.7rem;}
-  .pill{padding:4px 10px;font-size:.7rem;}.chip{font-size:.72rem;padding:5px 10px;}
-  .empty{padding:1.2rem;font-size:.85rem;}.legend{font-size:.7rem;}
-  .verdict{padding:12px 14px;}
+  .mt td{white-space:normal;}
+  .grid5 .card:last-child{grid-column:1 / -1;}
+  .card{padding:10px 12px;}
+  .card .v{font-size:1.18rem;}
+  .card .v.sm{font-size:.9rem;}
+  .topbar .logo{width:40px;height:40px;border-radius:10px;}
+  .topbar .ttl{gap:10px;}
+  .topbar h1{font-size:.82rem;}
+  .topbar .sub{font-size:.72rem;}
+  .pill{padding:4px 10px;font-size:.72rem;}
+  .chip{font-size:.72rem;padding:5px 9px;}
+  .empty{min-height:220px;padding:1.2rem;font-size:.85rem;}
+  .legend{font-size:.7rem;}
 }
-/* very small phones */
-@media(max-width:380px){
-  .grid4,.grid5,.grid3{grid-template-columns:1fr;}
-  .topbar .ttl{gap:8px;}
-}
-/* touch devices: bigger tap targets, no hover jumps */
-@media(pointer:coarse){
-  [data-testid="stMain"] button,section[data-testid="stSidebar"] button{min-height:2.8rem;}
-  .card:hover,[data-testid="stMain"] button:hover{transform:none;}
-}
-/* landscape phones */
-@media(max-height:480px) and (orientation:landscape){.block-container{padding-top:2.6rem;}.empty{min-height:180px;}}
-/* notches / safe areas */
-@supports(padding:max(0px)){.block-container{padding-left:max(.9rem,env(safe-area-inset-left));padding-right:max(.9rem,env(safe-area-inset-right));padding-bottom:max(2rem,env(safe-area-inset-bottom));}}
-@media(prefers-reduced-motion:reduce){*{animation:none !important;transition:none !important;}}
 </style>
 """
 
@@ -2076,9 +2045,14 @@ def info_chips_html(info) -> str:
 
 
 def legend_html() -> str:
-    return '<div class="legend">' + "".join(
+    actions = ('<div class="legend">'
+               '<span><b>normal_swim:</b> Continue monitoring; no action needed</span>'
+               '<span><b>schooling:</b> Healthy schooling; maintain current conditions</span>'
+               '<span><b>feeding:</b> Feeding detected; ensure feed distribution is even</span>'
+               '</div>')
+    return actions + '<div class="legend">' + "".join(
         f'<span><i style="background:{BEH_HEX[b]}"></i>{beh(b)}</span>'
-        for b in SHOWN) + "</div>"
+        for b in BEHAVIORS) + "</div>"
 
 
 def show_frame(ui_video, rgb):
@@ -2098,7 +2072,7 @@ def summary_pattern_card_html(A: Analysis) -> str:
         if not t.n:
             continue
         dk = t.dir_counts.most_common(1)[0][0] if t.dir_counts else "dir_still"
-        dl = top_beh(t.counts)
+        dl = t.counts.most_common(1)[0][0] if t.counts else NORMAL
         rows.append([f"#{t.id}", T(dk), f"{t.sum_speed / max(t.n, 1):.1f}", beh_dot(dl)])
     table = ('<div class="tblwrap">' + mini_table(
         [T("col_id"), T("k_direction"), T("col_speed"), T("col_behavior")], rows)
@@ -2111,8 +2085,8 @@ def summary_pattern_card_html(A: Analysis) -> str:
 def render_summary(A: Analysis, partial: bool = False):
     """Overall result of the observation, shown after the video has finished."""
     df = pd.DataFrame(A.timeline)
-    tot = sum(A.behavior_counts[b] for b in SHOWN) or 1
-    share = {b: 100.0 * A.behavior_counts[b] / tot for b in SHOWN}
+    tot = sum(A.behavior_counts.values()) or 1
+    share = {b: 100.0 * A.behavior_counts[b] / tot for b in BEHAVIORS}
     n_c = sum(1 for a in A.alerts if a["severity"] == "Critical")
     n_w = len(A.alerts) - n_c
     if n_c or share[UNUSUAL] >= 10:
@@ -2121,7 +2095,7 @@ def render_summary(A: Analysis, partial: bool = False):
         vk, cls = "sum_v_watch", "warn"
     else:
         vk, cls = "sum_v_ok", "good"
-    dom_b = max(SHOWN, key=lambda b: A.behavior_counts[b])
+    dom_b = max(BEHAVIORS, key=lambda b: A.behavior_counts[b])
     dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
     dur = fmt_t(df["time_s"].max())
     # active share is measured over tracked (ID-confirmed) fish only
@@ -2152,7 +2126,7 @@ def render_summary(A: Analysis, partial: bool = False):
              for r, ids in sorted(agg.items(), key=lambda kv: -len(kv[1]))]
     none_row = [[T("sum_none"), "", "", ""]]
 
-    brows = [[beh_dot(b), f"{share[b]:.1f}"] for b in SHOWN]
+    brows = [[beh_dot(b), f"{share[b]:.1f}"] for b in BEHAVIORS]
     prows = [[pat(p), f"{100.0 * A.pattern_counts[p] / max(sum(A.pattern_counts.values()), 1):.1f}"]
              for p in PATTERNS if A.pattern_counts[p]] or [["-", ""]]
     arows = [[T("at_" + k), by_type[k]] for k in KINDS]
@@ -2259,9 +2233,6 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
     dt = stride / fps
     total = max(1, info["frames"])
     last_ui = 0.0
-    realtime = bool(cfg.get("realtime", True))
-    ui_gap = 0.04 if realtime else 0.08          # ~25 screen updates per second
-    wall0, t0 = time.time(), A.pos / fps         # clock used to play at video speed
 
     while ss.running:
         if not cap.grab():
@@ -2270,49 +2241,32 @@ def run_loop(cfg, ui_video, ui_prog, ui_cards, ui_fx):
             break
         idx = A.pos
         A.pos += 1
-        analyse = (idx % stride == 0)
-        show = realtime and A.overlay is not None and (time.time() - last_ui >= ui_gap)
-        if not analyse and not show:
-            continue                              # skip quickly, nothing to draw
+        if idx % stride:
+            continue
         ok, frame = cap.retrieve()
         if not ok:
             continue
-        alerts = []
-        if analyse:
-            try:
-                rgb, row, alerts = analyze_frame(frame, idx, A, model, cfg, fps, dt)
-            except Exception as e:
-                ss.running = False
-                cap.release()
-                ui_prog.error(T("err_run", idx=idx, e=f"{type(e).__name__}: {e}"))
-                with st.expander(T("err_details")):
-                    st.code(traceback.format_exc())
-                return
-        else:
-            # in-between frame: show the real video with the latest detections drawn on it
-            ww, wh = A.work_size
-            f = frame if frame.shape[1] == ww else cv2.resize(
-                frame, (ww, wh), interpolation=cv2.INTER_AREA)
-            rgb = cv2.cvtColor(draw_overlay(f.copy(), A.overlay, cfg, idx / fps),
-                               cv2.COLOR_BGR2RGB)
+        try:
+            rgb, row, alerts = analyze_frame(frame, idx, A, model, cfg, fps, dt)
+        except Exception as e:
+            ss.running = False
+            cap.release()
+            ui_prog.error(T("err_run", idx=idx, e=f"{type(e).__name__}: {e}"))
+            with st.expander(T("err_details")):
+                st.code(traceback.format_exc())
+            return
         ss.last_frame = rgb
+        time.sleep(0.005)  # yield so Streamlit can answer health checks
 
-        if realtime:                              # wait so the video plays at its real speed
-            ahead = wall0 + (idx / fps - t0) - time.time()
-            if ahead > 0:
-                time.sleep(min(ahead, 0.25))
-        else:
-            time.sleep(0.005)                     # yield so Streamlit can answer health checks
-
+        # throttle browser updates so the UI never slows the analysis down
         now = time.time()
-        if now - last_ui >= ui_gap:
+        if now - last_ui >= 0.08:
             last_ui = now
             show_frame(ui_video, rgb)
             ui_prog.progress(min(1.0, A.pos / total),
                              text=T("frame_progress_t", pos=A.pos, total=info["frames"],
                                     t=fmt_t(idx / fps)))
-            if analyse or idx % (stride * 2) == 0:
-                ui_cards.markdown(live_cards_html(A), unsafe_allow_html=True)
+            ui_cards.markdown(live_cards_html(A), unsafe_allow_html=True)
 
         critical = False
         for alert in alerts:
@@ -2341,7 +2295,7 @@ def page_analytics(cfg):
         return
 
     df = pd.DataFrame(A.timeline)
-    dom = beh(top_beh(A.behavior_counts)) if A.behavior_counts else "-"
+    dom = beh(A.behavior_counts.most_common(1)[0][0]) if A.behavior_counts else "-"
     st.markdown(
         '<div class="grid5">'
         + card(T("frames_analysed"), A.n_proc)
@@ -2353,17 +2307,17 @@ def page_analytics(cfg):
     c1, c2 = st.columns([1, 2])
     with c1:
         st.subheader(T("sub_beh_dist"))
-        tot = sum(A.behavior_counts[b] for b in SHOWN) or 1
+        tot = sum(A.behavior_counts.values()) or 1
         bd = pd.DataFrame({T("share_pct"): [round(100 * A.behavior_counts[b] / tot, 1)
-                                            for b in SHOWN]},
-                          index=[beh(b) for b in SHOWN])
+                                            for b in BEHAVIORS]},
+                          index=[beh(b) for b in BEHAVIORS])
         st.bar_chart(bd)
         st.dataframe(bd, **WIDE)
     with c2:
         st.subheader(T("sub_beh_time"))
-        st.line_chart(df.set_index("time_s")[["normal", "schooling", "feeding", "unusual"]]
+        st.line_chart(df.set_index("time_s")[["normal", "schooling", "feeding", "unusual", "unclassified"]]
                       .rename(columns={"normal": beh(NORMAL), "schooling": beh(SCHOOL),
-                                       "feeding": beh(FEED), "unusual": beh(UNUSUAL)}))
+                                       "feeding": beh(FEED), "unusual": beh(UNUSUAL), "unclassified": beh(UNSURE)}))
 
     c3, c4 = st.columns(2)
     with c3:
@@ -2405,7 +2359,7 @@ def page_analytics(cfg):
     st.subheader(T("sub_per_fish"))
     rows = []
     for t in A.tracks.values():
-        dm = top_beh(t.counts) if t.counts else "-"
+        dm = t.counts.most_common(1)[0][0] if t.counts else "-"
         un = 100 * t.counts[UNUSUAL] / max(t.n, 1)
         rows.append({"Track ID": t.id, "First seen (s)": round(t.first_t, 1),
                      "Last seen (s)": round(t.last_t, 1), "Samples": t.n,
@@ -2520,7 +2474,6 @@ def page_settings(cfg):
         st.slider(T("s_clip"), 1.0, 8.0, step=0.5, key="clahe_clip")
         st.slider(T("s_tile"), 2, 16, key="clahe_tile")
         st.slider(T("s_stride"), 1, 10, key="stride")
-        st.toggle(T("s_realtime"), key="realtime")
         st.selectbox(T("s_maxw"), [640, 800, 960, 1280, 1600], key="max_width")
         st.markdown("**DeepSORT**")
         st.slider(T("s_ds_age"), 5, 90, key="ds_max_age")
