@@ -829,7 +829,7 @@ def apply_clahe(frame, clip, tile):
         cl = _CLAHE[key] = cv2.createCLAHE(clipLimit=key[0], tileGridSize=(key[1], key[1]))
     lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
     l, a, b = cv2.split(lab)
-    return cv2.cvtColor(cv2.merge((cl.apply(l), a, b)), cv2.LAB2BGR)
+    return cv2.cvtColor(cv2.merge((cl.apply(l), a, b)), cv2.COLOR_LAB2BGR)
 
 def settings_snapshot() -> dict:
     snap = {k: st.session_state[k] for k in DEFAULTS}
