@@ -577,7 +577,7 @@ TR = {
     "s_tile": ("CLAHE tile grid size", "CLAHE tile grid size"),
     "s_stride": ("Process every Nth frame (higher = faster)", "Proseso kada ika-N nga frame (mas daku = mas dasig)"),
     "s_max_sec": ("Max seconds to process (0 = full video)", "Max segundo nga prosesohon (0 = bug-os nga video)"),
-    "s_realtime": ("Pace playback in real time (slower)", "I-pace ang playback sa real time (mas mahinay)"),
+    "s_realtime": ("Play video at normal speed (recommended)", "I-play ang video sa normal nga kadasig (girekomendar)"),
     "s_maxw": ("Max working width (px)", "Pinakamataas nga kalapad (px)"),
     "s_fast": ("Fast tracking (lightweight histogram features)", "Dasig nga pagsubay"),
     "s_fast_help": ("Replaces MobileNet with a lightweight color histogram.", "Gina-ilisan ang MobileNet sang gaan nga colour histogram."),
@@ -680,14 +680,14 @@ DEFAULTS = {
     "use_clahe": True,
     "clahe_clip": 2.0,
     "clahe_tile": 8,
-    "stride": 8,
+    "stride": 1,
     "max_seconds": 0,
     "max_width": 480,
     "fast_track": True,
     "ds_max_age": 90,
-    "ds_n_init": 3,
+    "ds_n_init": 2,
     "ds_max_cos": 0.40,
-    "realtime": False,
+    "realtime": True,
     "alert_cooldown": 60,
     "baseline_seconds": 10,
     "base_sens": 2.5,
@@ -747,7 +747,7 @@ class TrackStat:
         self.id = tid
         self.first_t = t_sec
         self.last_t = t_sec
-        self.pts = deque(maxlen=8)
+        self.pts = deque(maxlen=16)
         self.trail = deque(maxlen=20)
         self.path: list = []
         self.bl = None
@@ -786,7 +786,9 @@ class TrackStat:
         self.trail.append((int(cx), int(cy)))
         if len(self.path) < 3000:
             self.path.append((round(cx, 1), round(cy, 1)))
-        k = min(3, len(self.pts) - 1)
+        # speed/heading are measured over ~0.3 s so frame-by-frame box jitter does not look like movement
+        k_want = max(3, int(round(0.3 / dt))) if dt > 0 else 3
+        k = min(k_want, len(self.pts) - 1)
         speed, heading = 0.0, None
         if k >= 1 and dt > 0:
             x0, y0 = self.pts[-1 - k]
