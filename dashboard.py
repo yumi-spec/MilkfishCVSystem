@@ -251,7 +251,7 @@ TR = {
     "feed_off_btn": ("Feed OFF", "Pakaon OFF"),
     "vibrate": ("Vibrate on Critical", "Mag Vibrate kon kritikal"),
     "sound": ("Alert Sound", "Tunog sang pahibalo"),
-    "video_source": ("Video source (max 200MB)", "Video nga i-upload (asta sa 200MB)"),
+    "video_source": ("Video source (max 500MB)", "Video nga i-upload (asta sa 500MB)"),
     "spinner_prep": ("Preparing video...", "Ginapreparar..."),
     "st_No video": ("No video", "Wala sing video"),
     "st_Ready": ("Ready", "Handa"),
@@ -1909,9 +1909,9 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
   gap: 8px;
   margin-top: 8px;
 }
-.m-grid3 {
+.m-grid2 {
   display: grid;
-  grid-template-columns: 1fr 1fr 2fr;
+  grid-template-columns: 1fr 2fr;
   gap: 8px;
   margin-top: 8px;
 }
@@ -2096,7 +2096,7 @@ section[data-testid="stSidebar"] [data-baseweb="select"] * {
 
 @media (max-width: 720px) {
   .m-grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .m-grid3 { grid-template-columns: 1fr; }
+  .m-grid2 { grid-template-columns: 1fr; }
 }
 </style>
 """
@@ -2200,13 +2200,9 @@ def live_metrics_html(A: Analysis, info) -> str:
         f'</div>'
     )
     row2 = (
-        f'<div class="m-grid3">'
+        f'<div class="m-grid2">'
         f'<div class="m-card"><div class="k">{T("k_fps")}</div><div class="v">{fps_txt}</div></div>'
         f'<div class="{uid_card_cls}"><div class="k">{T("k_unique_id")}</div><div class="v">{uid_n}</div>{uid_sub_html}</div>'
-        f'<div class="m-card"><div class="k">CLAHE · {T("k_baseline")}</div>'
-        f'<div class="v" style="font-size:1.05rem;">CLAHE ON · {baseline_status_text(A)}</div>'
-        f'<div class="sub-ok">Clip {st.session_state.get("clahe_clip", 2.0):.1f} · '
-        f'Grid {st.session_state.get("clahe_tile", 8)}</div></div>'
         f'</div>'
     )
     return row1 + row2
@@ -2460,29 +2456,6 @@ def page_dashboard(cfg):
 
     ui_dt = st.empty()
     ui_dt.markdown(datetime_bar_html(A, info), unsafe_allow_html=True)
-
-    with st.container(key="ctrl_row_1"):
-        f1, f2 = st.columns(2)
-        with f1:
-            st.button(
-                T("feed_on_btn"),
-                key="btn_feed_on_active" if A.feed_mode else "btn_feed_on",
-                icon=":material/restaurant:",
-                on_click=set_feed_mode,
-                args=(True,),
-                disabled=not ss.video_path or A.feed_mode,
-                **WIDE,
-            )
-        with f2:
-            st.button(
-                T("feed_off_btn"),
-                key="btn_feed_off" if A.feed_mode else "btn_feed_off_active",
-                icon=":material/do_not_disturb_on:",
-                on_click=set_feed_mode,
-                args=(False,),
-                disabled=not ss.video_path or (not A.feed_mode),
-                **WIDE,
-            )
 
     with st.container(key="ctrl_row_2"):
         c_up, c_st, c_sp = st.columns(3)
