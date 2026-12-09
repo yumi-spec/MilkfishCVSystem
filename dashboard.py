@@ -2081,6 +2081,32 @@ def alert_summary_html(A: Analysis, partial: bool = False) -> str:
 def show_frame(ui_video, rgb):
     ui_video.image(rgb, channels="RGB", output_format="JPEG", **WIDE)
 
+def final_results(A: Analysis):
+    partial = not A.finished
+    st.subheader("Behavior analysis" + (f" ({T('sum_partial')})" if partial else ""))
+    total = sum(A.behavior_counts[b] for b in SHOWN)
+    table = pd.DataFrame({
+        "Behavior": [beh(b) for b in SHOWN],
+        "Observations": [A.behavior_counts[b] for b in SHOWN],
+        T("share_pct"): [round(100 * A.behavior_counts[b] / (total or 1), 1) for b in SHOWN],
+    })
+    st.dataframe(table, hide_index=True, **WIDE)
+    if total:
+        st.bar_chart(table.set_index("Behavior")[[T("share_pct")]], horizontal=True)
+
+    st.subheader("Overall result")
+    df = pd.DataFrame(A.timeline)
+    stats = [
+        (T("frames_analysed"), A.n_proc),
+        (T("avg_fish_frame"), f'{df["fish_count"].mean():.1f}'),
+        (T("peak_count"), A.peak),
+        (T("k_dominant"), beh(top_beh(A.behavior_counts)) if total else "-"),
+    ]
+    cards = "".join(f'<div class="m-card"><div class="k">{k}</div><div class="v">{v}</div></div>'
+                    for k, v in stats)
+    st.markdown(f'<div class="m-grid4">{cards}</div>', unsafe_allow_html=True)
+    st.markdown(alert_summary_html(A, partial=partial), unsafe_allow_html=True)
+
 def page_dashboard(cfg):
     ss = st.session_state
     A: Analysis = ss.A
@@ -2166,6 +2192,9 @@ def page_dashboard(cfg):
 
     ui_metrics.markdown(live_metrics_html(A, info), unsafe_allow_html=True)
     ui_table.markdown(live_table_html(A), unsafe_allow_html=True)
+
+    if A.timeline and not ss.running:
+        final_results(A)
 
     max_sec = int(cfg.get("max_seconds") or 0)
     fps = info["fps"] if info else 25.0
