@@ -194,7 +194,7 @@ TR = {
     "feed_off_btn": ("Feed OFF", "Pakaon OFF"),
     "vibrate": ("Vibrate on Critical", "Mag Vibrate kon kritikal"),
     "sound": ("Alert Sound", "Tunog sang pahibalo"),
-    "video_source": ("Video source (max 2GB)", "Video nga i-upload (asta sa 2GB)"),
+    "video_source": ("Video source (max 200MB)", "Video nga i-upload (asta sa 200MB)"),
     "spinner_prep": ("Preparing video...", "Ginapreparar..."),
     "st_No video": ("No video", "Wala sing video"),
     "st_Ready": ("Ready", "Handa"),
@@ -368,7 +368,7 @@ TR = {
     "k_active": ("Active", "Aktibo"),
     "k_inactive": ("Inactive", "Mahinay"),
     "k_cohesion": ("School Cohesion", "Pagtipon"),
-    "k_fps": ("FPS", "FPS"),
+    "k_fps": ("Video FPS", "Video FPS"),
     "k_unique_id": ("Unique ID", "Unique ID"),
     "alert_clear": ("No alert IDs", "Wala alert ID"),
     "col_ids": ("Unique ID", "Unique ID"),
@@ -604,7 +604,7 @@ BOTTOM_Y_MIN = 0.85
 CORNER_MARGIN = 0.10
 
 for _k, _v0 in DEFAULTS.items():
-    st.session_state.setdefault(_k, _v0)
+    st.session_state[_k] = st.session_state.get(_k, _v0)
 st.session_state["use_clahe"] = True
 st.session_state.setdefault("video_path", None)
 st.session_state.setdefault("video_sig", None)
@@ -2125,6 +2125,7 @@ def page_dashboard(cfg):
                     T("video_source"),
                     type=VIDEO_TYPES,
                     key="uploader",
+                    on_change=handle_upload,
                 )
                 if ss.video_path:
                     st.button(T("reset"), icon=":material/restart_alt:",
@@ -2179,6 +2180,22 @@ def page_dashboard(cfg):
     if ss.running:
         run_loop(cfg, ui_video, ui_prog, ui_dt, ui_metrics, ui_table)
 
+def fire_alert_fx(slot, sound: bool, vibrate: bool):
+    js = f"/* {time.time()} */"
+    if vibrate:
+        js += "try { window.parent.navigator.vibrate([300, 150, 300]); } catch (e) {}"
+    if sound:
+        js += """try {
+          const c = new (window.AudioContext || window.webkitAudioContext)();
+          const o = c.createOscillator();
+          o.frequency.value = 880;
+          o.connect(c.destination);
+          o.start();
+          o.stop(c.currentTime + 0.6);
+        } catch (e) {}"""
+    with slot:
+        components.html(f"<script>{js}</script>", height=0)
+
 def run_loop(cfg, ui_video, ui_prog, ui_dt, ui_metrics, ui_table):
     ss = st.session_state
     A: Analysis = ss.A
@@ -2214,6 +2231,7 @@ def run_loop(cfg, ui_video, ui_prog, ui_dt, ui_metrics, ui_table):
     ui_gap = 0.06 if realtime else 0.12
     wall0, t0 = time.time(), A.pos / fps
 
+    ui_fx = st.empty()
     while ss.running:
         if max_frames and A.pos >= max_frames:
             A.finished = True
@@ -2235,6 +2253,8 @@ def run_loop(cfg, ui_video, ui_prog, ui_dt, ui_metrics, ui_table):
         if analyse:
             try:
                 rgb, row, _alerts = analyze_frame(frame, idx, A, model, cfg, fps, dt)
+                if any(a["severity"] == "Critical" for a in _alerts):
+                    fire_alert_fx(ui_fx, cfg["sound"], cfg["vibrate"])
             except Exception as e:
                 ss.running = False
                 cap.release()
@@ -2458,7 +2478,6 @@ def page_settings(cfg):
         st.slider(T("s_alert_cd"), 5, 600, step=5, key="alert_cooldown")
     st.button(T("s_restore"), on_click=restore_defaults)
 
-handle_upload()
 inject_css()
 sidebar()
 _cfg = settings_snapshot()
