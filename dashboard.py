@@ -6,14 +6,11 @@ Pipeline
   1. Pre-processing  : CLAHE contrast enhancement (always ON)
   2. Detection       : YOLOv8  (live total of detected milkfish per frame)
   3. Tracking        : DeepSORT (unique tracking ID per fish)
-  4. Baseline        : the first N seconds of the video are used to learn what
-                       NORMAL swimming looks like for this tank (speed, turning,
-                       speed variability, cohesion, body aspect).
-  5. Behavior        : every fish is judged against that baseline
+  4. Behavior        : every fish is judged against fixed swimming thresholds
                        (Normal / Schooling / Feeding / Abnormal).
-  6. Alert           : when abnormal behavior is confirmed, an alert shows the
+  5. Alert           : when abnormal behavior is confirmed, an alert shows the
                        fish ID(s), swimming pattern and behavioral classification.
-  7. Overall result  : after the analysis, all detected milkfish are summarised.
+  6. Overall result  : after the analysis, all detected milkfish are summarised.
 """
 from __future__ import annotations
 import base64
@@ -526,6 +523,7 @@ TR = {
     "bl_asp": ("Body aspect ratio", "Aspect ratio sang lawas"),
     "bl_median": ("Baseline (median)", "Baseline (median)"),
     "bl_spread": ("Spread (σ)", "Spread (σ)"),
+    "dl_summary": ("Download overall result summary (CSV)", "I-download ang kabilugan nga resulta (CSV)"),
     "dl_timeline": ("Download timeline (CSV)", "I-download ang timeline (CSV)"),
     "dl_tracks": ("Download per-fish summary (CSV)", "I-download ang katingban kada isda (CSV)"),
     "dl_alerts": ("Download alert log (CSV)", "I-download ang log sang pahibalo (CSV)"),
@@ -1119,7 +1117,6 @@ def draw_overlay(out, ov, t_sec):
     if ov.get("alert"):
         cv2.rectangle(out, (0, 0), (w - 1, h - 1), (60, 60, 235), max(2, int(4 * scale)))
     hud = f"Detected: {ov['n']}  IDs: {ov.get('uid', 0)}  t={fmt_t(t_sec)}  CLAHE: ON"
-    hud += "  CALIBRATING" if ov.get("cal") else "  BASELINE OK"
     if ov.get("alert"):
         hud += "  ALERT"
     (tw, th), _ = cv2.getTextSize(hud, font, 0.55 * scale, 1)
@@ -1138,15 +1135,7 @@ def persisted(t, reason, t_sec, secs):
 
 def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     t_sec = idx / fps
-    # ---- baseline bookkeeping -------------------------------------------
-    if A.base_t0 is None:
-        A.base_t0 = t_sec
-    base_win = float(cfg["baseline_seconds"])
-    if A.baseline is None and base_win <= 0:
-        A.baseline = dict(BASE_DEFAULT)
-    calibrating = A.baseline is None
-    B = A.baseline or BASE_DEFAULT
-    K = float(cfg["base_sens"])          # deviation threshold in sigmas
+    calibrating = False
     persist_sec = float(cfg["persist_sec"])
 
     h0, w0 = frame.shape[:2]
@@ -1274,13 +1263,9 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
     feeding_active = bool(A.feed_mode)
     feed_elapsed = (t_sec - A.feed_on_t) if (feeding_active and A.feed_on_t is not None) else 0.0
 
-    # ---- reference values come from the BASELINE once it is available ----
-    if calibrating:
-        grp_ref_spd = max(mean_spd, 1.0)
-    else:
-        grp_ref_spd = max(B["spd_med"], 2 * MIN_MOVE_BLS)
-    coh_floor = 0.35 if calibrating else max(0.20, 0.60 * B["coh_med"])
-    asp_low = min(0.65, 0.5 * B["asp_med"])
+    grp_ref_spd = max(mean_spd, 1.0)
+    coh_floor = 0.35
+    asp_low = 0.65
     school_intact_group = (not enough) or (cohesion >= coh_floor and pol >= 0.35 and ratio < SCATTER_RATIO)
 
     for i, t in enumerate(act):
@@ -1316,18 +1301,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
         yn = y / max(h, 1)
         xn = x / max(w, 1)
 
-        # ---- collect baseline samples while calibrating (normal swimming) ----
-        if calibrating and ready and not feeding_active:
-            A.base_samples["speed"].append(t.speed)
-            A.base_samples["turn"].append(turn_rate)
-            A.base_samples["cv"].append(cv)
-            A.base_samples["aspect"].append(aspect)
-
-        # ---- deviation from baseline (z-scores) ----
-        z_turn = (turn_rate - B["turn_med"]) / B["turn_sig"]
-        z_cv = (cv - B["cv_med"]) / B["cv_sig"]
-        z_spd = (t.speed - B["spd_med"]) / B["spd_sig"]
-
         if yn < SURFACE_Y_MAX:
             if t.in_surf is False:
                 t.surf_events.append(t_sec)
@@ -1357,23 +1330,20 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
              and all(np.sign(st_) == np.sign(signed_turns[0]) for st_ in signed_turns if st_ != 0))
             or tilted_or_sinking
         )
-        # Erratic: much faster AND turning far more than the baseline, or turning/variability far above baseline
         frantic_burst = bool(
             ready and (
-                (z_spd > K and t.speed > 1.8 * B["spd_med"] and z_turn > K)
-                or (z_turn > 1.5 * K and z_cv > K)
+                (t.speed > 2.2 * grp_ref_spd and turn_rate > 45.0)
+                or (turn_rate > 65.0 and cv > 0.55)
             )
         )
-        # Jerky: stop-and-go, turning and speed variability clearly above baseline
         jerky = bool(
             ready and not frantic_burst and not spiraling
-            and ((z_cv > K and z_turn > 0.6 * K) or (z_turn > 1.2 * K and z_cv > 0.5 * K))
+            and ((cv > 0.45 and turn_rate > 30.0) or (turn_rate > 50.0 and cv > 0.25))
         )
         # Weak: much slower than the rest of the school, much slower than the baseline, or still on the bottom
         weak_now = (
             (n >= 3 and len(others) > 0 and t.speed < 0.25 * float(spd[others].mean()))
             or (t.speed < MIN_MOVE_BLS and yn > BOTTOM_Y_MIN)
-            or (not calibrating and B["spd_med"] >= 2 * MIN_MOVE_BLS and t.speed < 0.30 * B["spd_med"])
         )
         t.weak_since = (t.weak_since if t.weak_since is not None else t_sec) if weak_now else None
         weak = t.weak_since is not None and (t_sec - t.weak_since >= 2.5)
@@ -1403,7 +1373,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             f_gasp = bool(surface_gasp and not f_spiral)
             f_erratic = bool(
                 not f_spiral and not f_gasp and (
-                    frantic_burst or (ready and z_cv > 1.1 * K and z_turn > 0.8 * K)
+                    frantic_burst or (ready and cv > 0.55 and turn_rate > 40.0)
                 )
             )
             f_bc = bool(
@@ -1431,11 +1401,9 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 R_F_BROKEN if f_broken else
                 R_F_WEAK if f_weak else ""
             )
-            if calibrating:
-                reason = ""                      # no verdicts until the baseline exists
             reason = persisted(t, reason, t_sec, persist_sec)
             t.reason = reason
-            rhythmic_ok = (not ready) or (z_cv <= 1.2 * K and z_turn <= 1.2 * K)
+            rhythmic_ok = (not ready) or (cv <= 0.65 and turn_rate <= 45.0)
             if reason:
                 raw = UNUSUAL
             elif rhythmic_ok and t.speed >= MIN_MOVE_BLS and aspect >= asp_low:
@@ -1452,12 +1420,10 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                 R_BREAK if isolated else
                 R_JERKY if jerky else ""
             )
-            if calibrating:
-                reason = ""                      # no verdicts until the baseline exists
             reason = persisted(t, reason, t_sec, persist_sec)
             t.reason = reason
             smooth_and_strong = (
-                (not ready or (z_cv <= 0.8 * K and z_turn <= 0.8 * K))
+                (not ready or (cv <= 0.45 and turn_rate <= 30.0))
                 and (t.speed >= MIN_MOVE_BLS)
             )
             if reason:
@@ -1477,18 +1443,6 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             t.reason_counts[reason] += 1
         A.behavior_counts[raw] += 1
         counts[raw] += 1
-
-    # ---- finish baseline calibration (frame-level samples + finalise) ----
-    if calibrating:
-        if n >= 2:
-            A.base_samples["cohesion"].append(cohesion)
-            A.base_samples["radius"].append(radius)
-            A.base_samples["nn"].append(nn_bl)
-        waited = t_sec - A.base_t0
-        enough_samples = len(A.base_samples["speed"]) >= MIN_BASE_SAMPLES
-        if waited >= base_win and (enough_samples or waited >= 3 * base_win):
-            A.baseline = build_baseline(A.base_samples)
-            A.notes.append(make_note(t_sec, "note_baseline"))
 
     feeding_now = feeding_active and (counts[FEED] > 0)
     n_unusual = counts[UNUSUAL]
@@ -1587,7 +1541,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
                cohesion=round(cohesion * 100, 1), nn_dist_bl=round(nn_bl, 3),
                surface_pct=round(f_surf * 100, 1), bottom_pct=round(f_bott * 100, 1),
                pattern=pattern, direction=dkey, state=gstate,
-               feeding_mode=feeding_active, calibrating=calibrating,
+               feeding_mode=feeding_active,
                unusual_detail=udetail,
                normal=counts[NORMAL], schooling=counts[SCHOOL],
                feeding=counts[FEED], unusual=n_unusual, unclassified=counts[UNSURE],
@@ -1632,7 +1586,7 @@ def analyze_frame(frame, idx, A: Analysis, model, cfg, fps, dt):
             txt += " | " + tag
         tr_ov.append((t.box, BEH_BGR[t.label], txt, list(t.trail)))
     A.overlay = dict(tracks=tr_ov, pending=list(pending), n=n_det,
-                     uid=len(A.tracks), cal=calibrating, alert=n_unusual > 0)
+                     uid=len(A.tracks), alert=n_unusual > 0)
     out = draw_overlay(frame.copy(), A.overlay, t_sec)
     return cv2.cvtColor(out, cv2.COLOR_BGR2RGB), row, new_alerts
 
@@ -2228,8 +2182,6 @@ def live_banner_html(A: Analysis) -> str:
             f'<th>{T("ac_class")}</th><th>{T("col_reason")}</th>'
             f'</tr></thead><tbody>{"".join(rows)}</tbody></table></div>'
         )
-    if A.baseline is None and A.timeline:
-        return f'<div class="calib-banner"><b>{baseline_status_text(A)}</b> — {T("calib_note")}</div>'
     return ""
 
 def live_table_html(A: Analysis) -> str:
@@ -2301,7 +2253,6 @@ def alert_summary_html(A: Analysis, partial: bool = False) -> str:
         dur = fmt_t(df["time_s"].max())
         summary_line = T("sum_text", dur=dur, beh=beh(dom_b), pct=f"{share[dom_b]:.0f}",
                          pat=pat(dom_p), alerts=len(A.alerts))
-        summary_line += f" · {T('k_baseline')}: {baseline_status_text(A)}"
     else:
         vk, cls = ("sum_v_attn", "bad") if n_c else ("sum_v_watch", "warn")
         summary_line = f"Alerts: {len(A.alerts)}"
@@ -2399,6 +2350,74 @@ def trajectory_image(A: Analysis):
                         cv2.FONT_HERSHEY_SIMPLEX, 0.6, col, 2, cv2.LINE_AA)
     return canvas
 
+def summary_csv(A: Analysis) -> bytes:
+    """Overall result summary (what the Dashboard shows after the analysis) as one CSV."""
+    import csv
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    df = pd.DataFrame(A.timeline)
+    info = st.session_state.get("video_info") or {}
+    total = sum(A.behavior_counts[b] for b in SHOWN) or 1
+    share = {b: 100.0 * A.behavior_counts[b] / total for b in SHOWN}
+    n_ids = len(A.tracks)
+    n_abn = sum(1 for t in A.tracks.values() if t.reason_counts)
+    n_crit = sum(1 for a in A.alerts if a["severity"] == "Critical")
+    dom_b = max(SHOWN, key=lambda b: A.behavior_counts[b])
+    dom_p = A.pattern_counts.most_common(1)[0][0] if A.pattern_counts else "-"
+    if n_crit or share[UNUSUAL] >= 10:
+        verdict = TR["sum_v_attn"][0]
+    elif A.alerts or share[UNUSUAL] >= 3:
+        verdict = TR["sum_v_watch"][0]
+    else:
+        verdict = TR["sum_v_ok"][0]
+
+    w.writerow(["OVERALL RESULT"])
+    w.writerow(["Metric", "Value"])
+    for k, v in [
+        ("Video", info.get("name", "-")),
+        ("Analysis completed", "Yes" if A.finished else "Partial"),
+        ("Report generated", datetime.now().strftime("%Y-%m-%d %H:%M:%S")),
+        ("Video duration analysed", fmt_t(df["time_s"].max()) if len(df) else "00:00:00"),
+        ("Frames analysed", A.n_proc),
+        ("Average fish per frame", f'{df["fish_count"].mean():.1f}' if len(df) else 0),
+        ("Peak simultaneous detections", A.peak),
+        ("Unique milkfish IDs", n_ids),
+        ("Fish with abnormal behavior", n_abn),
+        ("Fish with normal behavior", n_ids - n_abn),
+        ("Dominant behavior", dom_b),
+        ("Dominant group swimming pattern", dom_p),
+        ("Total alerts", len(A.alerts)),
+        ("Critical alerts", n_crit),
+        ("Warning alerts", len(A.alerts) - n_crit),
+        ("Verdict", verdict),
+    ]:
+        w.writerow([k, v])
+
+    w.writerow([])
+    w.writerow(["BEHAVIOR DISTRIBUTION"])
+    w.writerow(["Behavior", "Observations", "Share (%)"])
+    for b in SHOWN:
+        w.writerow([b, A.behavior_counts[b], round(share[b], 1)])
+
+    w.writerow([])
+    w.writerow(["ABNORMAL CATEGORIES AND RECOMMENDED ACTION"])
+    w.writerow(["Abnormal category", "Fish IDs", "Fish count", "Recommended action"])
+    agg = {}
+    for t in A.tracks.values():
+        for r in t.reason_counts:
+            agg.setdefault(r, []).append(t.id)
+    for r, ids in sorted(agg.items(), key=lambda kv: -len(kv[1])):
+        w.writerow([r, ", ".join(f"#{i:02d}" for i in sorted(set(ids))), len(set(ids)),
+                    rec_steps(r, html=False, english=True)])
+
+    w.writerow([])
+    w.writerow(["PER-FISH SUMMARY"])
+    fdf = fish_df(A)
+    w.writerow(list(fdf.columns))
+    for row in fdf.itertuples(index=False):
+        w.writerow(list(row))
+    return buf.getvalue().encode("utf-8-sig")
+
 def final_results(A: Analysis):
     partial = not A.finished
     st.subheader("Behavior analysis" + (f" ({T('sum_partial')})" if partial else ""))
@@ -2443,6 +2462,8 @@ def final_results(A: Analysis):
     img = trajectory_image(A)
     if img is not None:
         st.image(img, channels="RGB", caption=T("sub_traj"), **WIDE)
+    st.download_button(T("dl_summary"), summary_csv(A),
+                       "milkfish_overall_summary.csv", "text/csv", key="dl_summary_dash", **WIDE)
     st.download_button(T("dl_tracks"), fish_df(A).to_csv(index=False).encode("utf-8-sig"),
                        "milkfish_detected_summary.csv", "text/csv", key="dl_fish_dash", **WIDE)
 
@@ -2655,21 +2676,6 @@ def page_analytics(cfg):
     )
     st.write("")
 
-    # ---- baseline used to judge behavior ----
-    st.subheader(T("sub_baseline"))
-    B = A.baseline
-    if B:
-        bdf = pd.DataFrame(
-            {T("bl_median"): [f'{B["spd_med"]:.2f}', f'{B["turn_med"]:.1f}', f'{B["cv_med"]:.2f}',
-                              f'{B["coh_med"]:.2f}', f'{B["asp_med"]:.2f}'],
-             T("bl_spread"): [f'{B["spd_sig"]:.2f}', f'{B["turn_sig"]:.1f}', f'{B["cv_sig"]:.2f}',
-                              "—", "—"]},
-            index=[T("bl_speed"), T("bl_turn"), T("bl_cv"), T("bl_coh"), T("bl_asp")])
-        st.dataframe(bdf, **WIDE)
-        st.caption(baseline_status_text(A))
-    else:
-        st.info(f"{baseline_status_text(A)} — {T('calib_note')}")
-
     c1, c2 = st.columns([1, 2])
     with c1:
         st.subheader(T("sub_beh_dist"))
@@ -2823,10 +2829,6 @@ def page_settings(cfg):
         st.slider(T("s_ds_ninit"), 1, 10, key="ds_n_init")
         st.slider(T("s_ds_cos"), 0.10, 0.90, step=0.05, key="ds_max_cos")
     with t3:
-        st.markdown(f"**{T('s_baseline_head')}**")
-        st.slider(T("s_base_sec"), 0, 60, step=5, key="baseline_seconds",
-                  help=T("s_base_sec_help"))
-        st.slider(T("s_base_sens"), 1.0, 5.0, step=0.25, key="base_sens")
         st.slider(T("s_persist"), 0.0, 5.0, step=0.5, key="persist_sec")
         st.markdown(f"**{T('s_alerts_head')}**")
         st.toggle(T("vibrate"), key="vibrate")
